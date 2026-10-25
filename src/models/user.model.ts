@@ -1,5 +1,6 @@
 import { DataTypes, Model } from "sequelize";
 import { sequelize } from "../config/database";
+import type { FaceCredential } from "./faceCredential.model";
 
 export class User extends Model {
   declare id: number;
@@ -9,6 +10,7 @@ export class User extends Model {
   declare image: string | null;
   declare total_points: number;
   declare Events?: Event;
+  declare faceCredential?: FaceCredential;
 }
 
 User.init(

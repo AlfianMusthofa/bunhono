@@ -1,5 +1,5 @@
 import { RefreshToken } from "../models/refreshToken.model";
-import type { User } from "../models/user.model";
+import { User } from "../models/user.model";
 import { signRefreshToken, signToken } from "../utils/jwt";
 import crypto from "crypto";
 

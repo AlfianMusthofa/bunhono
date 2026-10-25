@@ -9,13 +9,27 @@ import { NotFoundError } from "../errors/NotFoundError";
 import { BadRequestError } from "../errors/BadRequestError";
 import { EventParticipantModel } from "../models/eventParticipant.model";
 import { Review } from "../models/review.model";
+import { getCache, setCache } from "../utils/redisCache";
+import { deleteCacheByPattern } from "../config/redis";
 
 export const getAllUsers = async (
   search?: string,
   page: number = 1,
   limit: number = 10,
 ) => {
+  const cacheKey = `users:${search ?? ""}:${page}:${limit}`;
+
+  const cached = await getCache(cacheKey);
+
+  if (cached) {
+    console.log("USER CACHE HIT");
+    return cached;
+  }
+
+  console.log("USER CACHE MISS");
+
   const offset = (page - 1) * limit;
+
   const where = search
     ? {
         [Op.or]: [
@@ -32,7 +46,7 @@ export const getAllUsers = async (
     order: [["createdAt", "DESC"]],
   });
 
-  return {
+  const result = {
     data: rows,
     meta: {
       total: count,
@@ -41,6 +55,9 @@ export const getAllUsers = async (
       totalPages: Math.ceil(count / limit),
     },
   };
+
+  await setCache(cacheKey, result, 60);
+  return result;
 };
 
 export const getSingleUserById = async (id: number) => {
@@ -183,6 +200,8 @@ export const UpdateUserService = async (
 
   await user.save();
 
+  await deleteCacheByPattern("users:*");
+
   return user;
 };
 
@@ -203,6 +222,8 @@ export const RegisterUserServive = async (
     email,
     password: hashedPassword,
   });
+
+  await deleteCacheByPattern("users:*");
 
   return user;
 };
@@ -227,5 +248,8 @@ export const UpdateUserByIdService = async (
     user.image = upload.secure_url;
   }
   await user.save();
+
+  await deleteCacheByPattern("users:*");
+
   return true;
 };

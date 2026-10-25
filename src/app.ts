@@ -16,6 +16,8 @@ import reviews from "./routes/review.route";
 import chat from "./routes/aichat.route";
 import emailRoute from "./routes/email.route";
 import organizer from "./routes/organizer.route";
+import payment from "./routes/payment.route";
+import { connectRedis } from "./config/redis";
 
 const app = new Hono();
 
@@ -37,5 +39,8 @@ app.route("/reviews", reviews);
 app.route("/ai", chat);
 app.route("/email", emailRoute);
 app.route("/organizer", organizer);
+app.route("/payments", payment);
+
+await connectRedis();
 
 export default app;

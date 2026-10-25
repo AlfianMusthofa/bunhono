@@ -13,6 +13,8 @@ import { Comment } from "./comment.model";
 import { Review } from "./review.model";
 import { Organizers } from "./organizers.model";
 import { EventFAQ } from "./eventFaq.model";
+import { Payment } from "./payment.model";
+import { FaceCredential } from "./faceCredential.model";
 
 Category.hasMany(Event, {
   foreignKey: "categoryId",
@@ -111,5 +113,32 @@ Event.belongsTo(Organizers, { foreignKey: "organizerId" });
 
 Event.hasMany(EventFAQ, { foreignKey: "eventId" });
 EventFAQ.belongsTo(Event, { foreignKey: "eventId" });
+
+User.hasMany(Payment, {
+  foreignKey: "userId",
+});
+
+Payment.belongsTo(User, {
+  foreignKey: "userId",
+});
+
+Event.hasMany(Payment, {
+  foreignKey: "eventId",
+});
+
+Payment.belongsTo(Event, {
+  foreignKey: "eventId",
+});
+
+User.hasOne(FaceCredential, {
+  foreignKey: "userId",
+  as: "faceCredential",
+  onDelete: "CASCADE",
+});
+
+FaceCredential.belongsTo(User, {
+  foreignKey: "userId",
+  as: "user",
+});
 
 export { Event, Mentor, Category };

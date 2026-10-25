@@ -8,10 +8,11 @@ import {
   userEventHistory,
 } from "../controllers/user.controllers";
 import { authMiddleware } from "../middleware/auth.middleware";
+import { rateLimitMiddleware } from "../middleware/rateLimiter.middleware";
 
 const userRoute = new Hono();
 
-userRoute.get("/", getUser);
+userRoute.get("/", rateLimitMiddleware("users", 100, 60), getUser);
 userRoute.post("/register", registerUserNew);
 userRoute.patch("/", updateUserNew);
 userRoute.patch("/:id", updateUserById);
