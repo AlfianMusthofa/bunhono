@@ -10,14 +10,37 @@ authRoute.post(
   rateLimitMiddleware("login", 5, 60),
   AuthController.login,
 );
-authRoute.post("/refresh", AuthController.refresh);
+authRoute.post(
+  "/refresh",
+  rateLimitMiddleware("refresh", 30, 60),
+  AuthController.refresh,
+);
 authRoute.post(
   "/send-otp",
   rateLimitMiddleware("otp", 3, 300),
   AuthController.sendOTPReg,
 );
-authRoute.post("/verify-otp", AuthController.verifyOTP);
-authRoute.post("/logout", authMiddleware, AuthController.logout);
+authRoute.post(
+  "/verify-otp",
+  rateLimitMiddleware("otp-verify", 10, 300),
+  AuthController.verifyOTP,
+);
+authRoute.post(
+  "/logout",
+  rateLimitMiddleware("logout", 30, 60),
+  AuthController.logout,
+);
 authRoute.get("/me", authMiddleware, AuthController.me);
+
+authRoute.post(
+  "/forgot-password",
+  rateLimitMiddleware("forgot-password", 5, 900),
+  AuthController.forgotPassword,
+);
+authRoute.post(
+  "/reset-password",
+  rateLimitMiddleware("reset-password", 10, 900),
+  AuthController.resetPassword,
+);
 
 export default authRoute;

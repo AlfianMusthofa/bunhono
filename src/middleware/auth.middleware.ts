@@ -1,45 +1,65 @@
 import type { Context, Next } from "hono";
-import { verifyToken } from "../utils/jwt";
+import { TokenError, verifyToken, type VerifiedToken } from "../utils/jwt";
+import { createMiddleware } from "hono/factory";
 
-export const authMiddleware = async (c: Context, next: Next) => {
-  const authHeader = c.req.header("authorization");
-  if (!authHeader) {
-    return c.json({ message: "Unauthorized" }, 401);
-  }
+export type AppEnv = { Variables: { user: VerifiedToken } };
 
-  if (!authHeader.startsWith("Bearer ")) {
-    return c.json(
-      {
-        message: "Unauthorized",
-      },
-      401,
-    );
-  }
+const extractBearerToken = (header?: string): string | null => {
+  if (!header) return null;
+  const parts = header.trim().split(/\s+/);
+  if (parts.length !== 2 || parts[0].toLowerCase() !== "bearer") return null;
+  return parts[1];
+};
 
-  const token = authHeader.replace("Bearer ", "").trim();
+const unauthorized = (c: Context, message: string, expired = false) => {
+  c.header(
+    "WWW-Authenticate",
+    expired
+      ? 'Bearer error="invalid_token", error_description="expired"'
+      : "Bearer",
+  );
+  return c.json({ message }, 401);
+};
 
+const authenticate = (c: Context<AppEnv>, token: string): Response | null => {
   try {
-    const decoded = verifyToken(token);
-    c.set("user", decoded);
-    await next();
-  } catch (error) {
-    return c.json({ message: "Invalid Token" }, 401);
+    c.set("user", verifyToken(token));
+    return null;
+  } catch (err) {
+    return err instanceof TokenError && err.code === "expired"
+      ? unauthorized(c, "Token expired", true)
+      : unauthorized(c, "Invalid Token");
   }
 };
 
-export const optionalAuth = async (c: Context, next: Next) => {
-  const authHeader = c.req.header("Authorization");
+export const authMiddleware = createMiddleware<AppEnv>(async (c, next) => {
+  const token = extractBearerToken(c.req.header("authorization"));
+  if (!token) return unauthorized(c, "Unauthorized");
 
-  if (authHeader) {
-    try {
-      const token = authHeader.split(" ")[1];
-      const decoded = verifyToken(token); // jwt verify
+  const rejected = authenticate(c, token);
+  if (rejected) return rejected;
 
-      c.set("user", decoded);
-    } catch (err) {
-      // token invalid → abaikan
-    }
+  await next();
+});
+
+export const optionalAuth = createMiddleware<AppEnv>(async (c, next) => {
+  const header = c.req.header("authorization");
+
+  if (header) {
+    const token = extractBearerToken(header);
+    if (!token) return unauthorized(c, "Unauthorized");
+
+    const rejected = authenticate(c, token);
+    if (rejected) return rejected;
   }
 
   await next();
-};
+});
+
+export const requireSelf = (param = "id") =>
+  createMiddleware<AppEnv>(async (c, next) => {
+    if (Number(c.req.param(param)) !== c.get("user").id) {
+      return c.json({ message: "Forbidden" }, 403);
+    }
+    await next();
+  });

@@ -1,11 +1,11 @@
 export class ApiError extends Error {
-  status: number;
+  readonly status: number;
 
   constructor(message: string, status: number) {
     super(message);
+    this.name = new.target.name;
     this.status = status;
-
     Object.setPrototypeOf(this, new.target.prototype);
-    Error.captureStackTrace(this);
+    Error.captureStackTrace?.(this, new.target);
   }
 }

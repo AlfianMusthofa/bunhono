@@ -1,106 +1,92 @@
 import type { Context } from "hono";
 import bcrypt from "bcryptjs";
 import { User } from "../models/user.model";
-import { loginSchema } from "../validators/auth.validator";
-import { signRefreshToken, signToken, verifyRefreshToken } from "../utils/jwt";
-import crypto from "crypto";
+import {
+  forgotPasswordSchema,
+  loginSchema,
+  resetPasswordSchema,
+} from "../validators/auth.validator";
+import { verifyRefreshToken } from "../utils/jwt";
 import { RefreshToken } from "../models/refreshToken.model";
 import { generateOTP, sendOTP } from "../service/OTPService";
 import { OtpCodes } from "../models/otp_codes";
 import { RegisterUserServive } from "../service/user-service";
-import { createAuthSession } from "../service/auth-service";
+import { createAuthSession, hashToken } from "../service/auth-service";
+import { rateLimit } from "../utils/rateLimiter";
+import {
+  requestPasswordReset,
+  resetPassword as resetPasswordService,
+} from "../service/password-reset-service";
+
+const DUMMY_HASH = bcrypt.hashSync("dummy-password", 10);
+
+const publicUser = (u: User) => ({
+  id: u.id,
+  name: u.name,
+  email: u.email,
+  image: u.image,
+});
 
 export class AuthController {
   static async login(c: Context) {
-    const body = await c.req.json();
-    const data = loginSchema.parse(body);
+    const parsed = loginSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ message: "Invalid input" }, 400);
+    const { email, password } = parsed.data;
 
-    const user = await User.findOne({
-      where: {
-        email: data.email,
-      },
-    });
+    const user = await User.findOne({ where: { email } });
 
-    if (!user) {
-      return c.json({ message: "Email or Password Invalid!" }, 401);
+    const match = await bcrypt.compare(password, user?.password ?? DUMMY_HASH);
+
+    if (!user || !match) {
+      return c.json({ message: "Email or password is incorrect" }, 401);
     }
 
-    const match = await bcrypt.compare(data.password, user.password);
-    console.log(match);
-    if (!match) {
-      return c.json({ message: "Password Invalid!" }, 401);
-    }
-
-    const { accessToken, refreshToken } = await createAuthSession(user);
-
+    const session = await createAuthSession(user);
     return c.json({
       message: "Login Success",
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        image: user.image,
-      },
-      accessToken,
-      refreshToken,
+      user: publicUser(user),
+      ...session,
     });
   }
 
   static async logout(c: Context) {
-    const authUser = c.get("user") as { id: number };
-    const { refreshToken } = await c.req.json();
+    const body = await c.req.json().catch(() => null);
+    const refreshToken = body?.refreshToken;
 
-    const tokenHash = crypto
-      .createHash("sha256")
-      .update(refreshToken)
-      .digest("hex");
-
-    await RefreshToken.destroy({
-      where: {
-        userId: authUser.id,
-        tokenHash,
-      },
-    });
-
+    if (typeof refreshToken === "string" && refreshToken) {
+      await RefreshToken.destroy({
+        where: { tokenHash: hashToken(refreshToken) },
+      });
+    }
     return c.json({ message: "Logout success" });
   }
 
   static async refresh(c: Context) {
-    const { refreshToken } = await c.req.json();
-
-    if (!refreshToken) {
+    const body = await c.req.json().catch(() => null);
+    const refreshToken = body?.refreshToken;
+    if (typeof refreshToken !== "string" || !refreshToken) {
       return c.json({ message: "Refresh token required" }, 401);
     }
 
-    const payload = verifyRefreshToken(refreshToken);
-
-    const tokenHash = crypto
-      .createHash("sha256")
-      .update(refreshToken)
-      .digest("hex");
-
-    const stored = await RefreshToken.findOne({
-      where: {
-        userId: payload.id,
-        tokenHash,
-      },
-    });
-
-    if (!stored) {
+    let payload;
+    try {
+      payload = verifyRefreshToken(refreshToken);
+    } catch {
       return c.json({ message: "Invalid refresh token" }, 401);
     }
 
-    if (stored.expiresAt < new Date()) {
-      await stored.destroy();
-      return c.json({ message: "Refresh token expired" }, 401);
+    const consumed = await RefreshToken.destroy({
+      where: { userId: payload.id, tokenHash: hashToken(refreshToken) },
+    });
+    if (consumed === 0) {
+      return c.json({ message: "Invalid refresh token" }, 401);
     }
 
-    const newAccessToken = signToken({
-      id: payload.id,
-      email: payload.email,
-    });
+    const user = await User.findByPk(payload.id);
+    if (!user) return c.json({ message: "Invalid refresh token" }, 401);
 
-    return c.json({ accessToken: newAccessToken });
+    const session = await createAuthSession(user);
+    return c.json(session);
   }
 
   static async me(c: Context) {
@@ -229,5 +215,38 @@ export class AuthController {
         500,
       );
     }
+  }
+
+  static async forgotPassword(c: Context) {
+    const parsed = forgotPasswordSchema.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!parsed.success) return c.json({ message: "Invalid email" }, 400);
+    const { email } = parsed.data;
+
+    const rl = await rateLimit(`rate-limit:forgot-password:${email}`, 3, 3600);
+    if (!rl.allowed) {
+      return c.json({ message: "Too many requests. Try again later." }, 429);
+    }
+
+    requestPasswordReset(email).catch((err) =>
+      console.error("[forgot-password] failed", err),
+    );
+
+    return c.json({
+      message:
+        "Jika email terdaftar, tautan untuk mengatur ulang password telah dikirim.",
+    });
+  }
+
+  static async resetPassword(c: Context) {
+    const parsed = resetPasswordSchema.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!parsed.success) return c.json({ message: "Invalid input" }, 400);
+
+    await resetPasswordService(parsed.data.token, parsed.data.password);
+
+    return c.json({ message: "Password berhasil diubah. Silakan login." });
   }
 }

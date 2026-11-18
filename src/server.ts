@@ -2,18 +2,43 @@ import "dotenv/config";
 import app from "./app";
 import { connectDb, sequelize } from "./config/database";
 import "./models/assosiation";
+import redisClient, { connectRedis } from "./config/redis";
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT ?? 3000);
 
-(async () => {
-  try {
-    await connectDb();
-    await sequelize.sync({ alter: true });
-    console.log("🚀 Server starting...");
-  } catch (err) {
-    console.error("Startup error:", err);
+try {
+  await connectDb();
+  await connectRedis();
+
+  if (process.env.NODE_ENV !== "production") {
+    await sequelize.sync();
   }
-})();
+
+  if (process.env.RUN_JOBS !== "false") {
+    await import("./jobs/eventStatus.job");
+    await import("./jobs/ReminderMail.job");
+    await import("./jobs/authCleanup.job");
+  }
+
+  console.log("Server ready");
+} catch (err) {
+  console.error("Startup error:", err);
+  process.exit(1);
+}
+
+const shutdown = async (signal: string) => {
+  console.log(`${signal} received, shutting down...`);
+  try {
+    await Promise.allSettled([sequelize.close(), redisClient.quit()]);
+  } finally {
+    process.exit(0);
+  }
+};
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("unhandledRejection", (reason) =>
+  console.error("Unhandled rejection:", reason),
+);
 
 export default {
   port: PORT,

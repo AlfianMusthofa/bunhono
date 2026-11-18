@@ -2,6 +2,11 @@ import { createClient } from "redis";
 
 const redisClient = createClient({
   url: process.env.REDIS_URL ?? "redis://localhost:6379",
+  disableOfflineQueue: true, // gagal cepat saat Redis mati, jangan menumpuk
+  socket: {
+    connectTimeout: 5000,
+    reconnectStrategy: (retries) => Math.min(retries * 200, 5000),
+  },
 });
 
 redisClient.on("error", (err) => {

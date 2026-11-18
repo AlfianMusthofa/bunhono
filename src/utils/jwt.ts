@@ -1,49 +1,121 @@
 import "dotenv/config";
 import * as jwt from "jsonwebtoken";
 import type { JwtPayload, SignOptions } from "jsonwebtoken";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
 
-// ======== ACCESS TOKEN ==========
-const JWT_SECRET = process.env.JWT_SECRET;
-if (!JWT_SECRET) {
-  throw new Error("JWT_SECRET is not defined");
-}
+// ===== ENV (divalidasi sekali saat start) =====
+const env = z
+  .object({
+    JWT_SECRET: z.string().min(32, "JWT_SECRET minimal 32 karakter"),
+    JWT_REFRESH_SECRET: z
+      .string()
+      .min(32, "JWT_REFRESH_SECRET minimal 32 karakter"),
+    JWT_EXPIRES_IN: z
+      .string()
+      .regex(/^\d+[smhd]$/)
+      .default("15m"),
+    JWT_REFRESH_EXPIRES_IN: z
+      .string()
+      .regex(/^\d+[smhd]$/)
+      .default("7d"),
+    JWT_ISSUER: z.string().default("my-api"),
+    JWT_AUDIENCE: z.string().default("my-app"),
+  })
+  .refine((e) => e.JWT_SECRET !== e.JWT_REFRESH_SECRET, {
+    message: "JWT_SECRET dan JWT_REFRESH_SECRET harus berbeda",
+  })
+  .parse(process.env);
 
-const EXPIRES_IN: SignOptions["expiresIn"] =
-  (process.env.JWT_EXPIRES_IN as SignOptions["expiresIn"]) ?? "15m";
+const ALGORITHM = "HS256" as const;
 
-//   ============= REFRESH TOKEN ==========
-const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET;
-if (!JWT_REFRESH_SECRET) {
-  throw new Error("JWT_REFRESH_SECRET is not defined");
-}
-
-const REFRESH_EXPIRES_IN: SignOptions["expiresIn"] =
-  (process.env.JWT_REFRESH_EXPIRES_IN as SignOptions["expiresIn"]) ?? "7d";
-
-// ========== PAYLOAD ================
+// ===== TYPES =====
 export interface JwtUserPayload {
   id: number;
-  email: string;
+  email?: string; // opsional, dipertahankan agar kode lama tidak rusak
 }
 
-// ========== SIGN =================
-export const signToken = (payload: JwtUserPayload) => {
-  return jwt.sign(payload, JWT_SECRET, {
-    expiresIn: EXPIRES_IN,
+type TokenType = "access" | "refresh";
+
+export type VerifiedToken = {
+  id: number;
+  email?: string;
+  jti: string;
+  exp: number;
+};
+
+const payloadSchema = z.object({
+  sub: z.string().regex(/^\d+$/),
+  typ: z.enum(["access", "refresh"]),
+  jti: z.string().min(1),
+  email: z.string().optional(),
+});
+
+// ===== SIGN =====
+const sign = (
+  user: JwtUserPayload,
+  typ: TokenType,
+  secret: string,
+  expiresIn: string,
+) => {
+  const claims: Record<string, unknown> = { typ };
+  if (user.email) claims.email = user.email;
+
+  return jwt.sign(claims, secret, {
+    algorithm: ALGORITHM,
+    issuer: env.JWT_ISSUER,
+    audience: env.JWT_AUDIENCE,
+    subject: String(user.id),
+    jwtid: randomUUID(),
+    expiresIn: expiresIn as SignOptions["expiresIn"],
   });
 };
 
-export const signRefreshToken = (payload: JwtUserPayload) => {
-  return jwt.sign(payload, JWT_REFRESH_SECRET, {
-    expiresIn: REFRESH_EXPIRES_IN,
-  });
+export const signToken = (user: JwtUserPayload) =>
+  sign(user, "access", env.JWT_SECRET, env.JWT_EXPIRES_IN);
+
+export const signRefreshToken = (user: JwtUserPayload) =>
+  sign(user, "refresh", env.JWT_REFRESH_SECRET, env.JWT_REFRESH_EXPIRES_IN);
+
+// ===== VERIFY =====
+export class TokenError extends Error {
+  constructor(public code: "expired" | "invalid") {
+    super(code === "expired" ? "Token expired" : "Invalid token");
+    this.name = "TokenError";
+  }
+}
+
+const verify = (
+  token: string,
+  secret: string,
+  expected: TokenType,
+): VerifiedToken => {
+  try {
+    const decoded = jwt.verify(token, secret, {
+      algorithms: [ALGORITHM],
+      issuer: env.JWT_ISSUER,
+      audience: env.JWT_AUDIENCE,
+    });
+
+    if (typeof decoded === "string") throw new TokenError("invalid");
+
+    const p = payloadSchema.parse(decoded);
+    const { exp } = decoded as JwtPayload;
+
+    if (p.typ !== expected || typeof exp !== "number") {
+      throw new TokenError("invalid");
+    }
+
+    return { id: Number(p.sub), email: p.email, jti: p.jti, exp };
+  } catch (err) {
+    if (err instanceof TokenError) throw err;
+    if (err instanceof jwt.TokenExpiredError) throw new TokenError("expired");
+    throw new TokenError("invalid");
+  }
 };
 
-// ========= VERIFY ==================
-export const verifyToken = (token: string) => {
-  return jwt.verify(token, JWT_SECRET) as JwtPayload & JwtUserPayload;
-};
+export const verifyToken = (token: string) =>
+  verify(token, env.JWT_SECRET, "access");
 
-export const verifyRefreshToken = (token: string) => {
-  return jwt.verify(token, JWT_REFRESH_SECRET) as JwtPayload & JwtUserPayload;
-};
+export const verifyRefreshToken = (token: string) =>
+  verify(token, env.JWT_REFRESH_SECRET, "refresh");

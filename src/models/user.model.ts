@@ -11,6 +11,11 @@ export class User extends Model {
   declare total_points: number;
   declare Events?: Event;
   declare faceCredential?: FaceCredential;
+  toJSON() {
+    const values = { ...this.get() } as Record<string, unknown>;
+    delete values.password;
+    return values;
+  }
 }
 
 User.init(

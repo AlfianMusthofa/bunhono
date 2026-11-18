@@ -9,7 +9,6 @@ import { cors } from "hono/cors";
 import statusRoute from "./routes/status.route";
 import certif from "./routes/certificate.route";
 import report from "./routes/report.route";
-import "./jobs/eventStatus.job";
 import articles from "./routes/article.route";
 import comments from "./routes/comment.route";
 import reviews from "./routes/review.route";
@@ -17,12 +16,48 @@ import chat from "./routes/aichat.route";
 import emailRoute from "./routes/email.route";
 import organizer from "./routes/organizer.route";
 import payment from "./routes/payment.route";
-import { connectRedis } from "./config/redis";
+
+import { secureHeaders } from "hono/secure-headers";
+import { bodyLimit } from "hono/body-limit";
+import { rateLimitMiddleware } from "./middleware/rateLimiter.middleware";
+import { HTTPException } from "hono/http-exception";
+import { ZodError } from "zod";
+import { UniqueConstraintError } from "sequelize";
+import { ApiError } from "./errors/ApiError";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 const app = new Hono();
 
+const allowedOrigins = (process.env.CORS_ORIGINS ?? "http://localhost:5173")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin: allowedOrigins,
+    allowHeaders: ["Content-Type", "Authorization"],
+    allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    maxAge: 600,
+  }),
+);
+
+app.use(secureHeaders({ crossOriginResourcePolicy: "cross-origin" }));
+
 app.use("/uploads/*", serveStatic({ root: "./" }));
-app.use(cors());
+
+app.use(
+  bodyLimit({
+    maxSize: 6 * 1024 * 1024,
+    onError: (c) => c.json({ message: "Payload too large" }, 413),
+  }),
+);
+
+app.use(
+  "*",
+  rateLimitMiddleware("global", 300, 60, undefined, { failOpen: true }),
+);
+
 app.get("/", (c) => c.text("API Bun Hono"));
 
 app.route("/users", userRoute);
@@ -41,6 +76,19 @@ app.route("/email", emailRoute);
 app.route("/organizer", organizer);
 app.route("/payments", payment);
 
-await connectRedis();
+app.notFound((c) => c.json({ message: "Not found" }, 404));
+
+app.onError((err, c) => {
+  if (err instanceof HTTPException) return err.getResponse();
+  if (err instanceof ZodError) return c.json({ message: "Invalid input" }, 400);
+  if (err instanceof UniqueConstraintError) {
+    return c.json({ message: "Data already exists" }, 409);
+  }
+  if (err instanceof ApiError && err.status < 500) {
+    return c.json({ message: err.message }, err.status as ContentfulStatusCode);
+  }
+  console.error(err);
+  return c.json({ message: "Internal server error" }, 500);
+});
 
 export default app;
