@@ -5,6 +5,8 @@ import {
   forgotPasswordSchema,
   loginSchema,
   resetPasswordSchema,
+  sendOtpSchema,
+  verifyOtpSchema,
 } from "../validators/auth.validator";
 import { verifyRefreshToken } from "../utils/jwt";
 import { RefreshToken } from "../models/refreshToken.model";
@@ -109,7 +111,13 @@ export class AuthController {
 
   static async sendOTPReg(c: Context) {
     try {
-      const { email } = await c.req.json();
+      const parsed = sendOtpSchema.safeParse(
+        await c.req.json().catch(() => null),
+      );
+      if (!parsed.success) {
+        return c.json({ success: false, message: "Invalid email" }, 400);
+      }
+      const { email } = parsed.data;
       const otp = generateOTP();
 
       const existingEmail = await User.findOne({
@@ -146,17 +154,26 @@ export class AuthController {
         message: "OTP has been send!",
       });
     } catch (error) {
-      console.log(error);
-      return c.json({
-        success: false,
-        message: "OTP failed",
-      });
+      console.error("[send-otp] failed", error);
+      return c.json(
+        {
+          success: false,
+          message: "OTP failed",
+        },
+        500,
+      );
     }
   }
 
   static async verifyOTP(c: Context) {
     try {
-      const { name, email, password, otp } = await c.req.json();
+      const parsed = verifyOtpSchema.safeParse(
+        await c.req.json().catch(() => null),
+      );
+      if (!parsed.success) {
+        return c.json({ success: false, message: "Invalid input" }, 400);
+      }
+      const { name, email, password, otp } = parsed.data;
 
       const otpData = await OtpCodes.findOne({
         where: {

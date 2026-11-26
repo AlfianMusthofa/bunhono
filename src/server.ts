@@ -3,12 +3,17 @@ import app from "./app";
 import { connectDb, sequelize } from "./config/database";
 import "./models/assosiation";
 import redisClient, { connectRedis } from "./config/redis";
+import { OtpCodes } from "./models/otp_codes";
 
 const PORT = Number(process.env.PORT ?? 3000);
 
 try {
   await connectDb();
   await connectRedis();
+
+  // OTP registration must work in production too, where the full model sync is skipped.
+  // sync() creates the table if it is missing and does not alter an existing table.
+  await OtpCodes.sync();
 
   if (process.env.NODE_ENV !== "production") {
     await sequelize.sync();
