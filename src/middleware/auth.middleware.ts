@@ -43,14 +43,14 @@ export const authMiddleware = createMiddleware<AppEnv>(async (c, next) => {
 });
 
 export const optionalAuth = createMiddleware<AppEnv>(async (c, next) => {
-  const header = c.req.header("authorization");
+  const token = extractBearerToken(c.req.header("authorization"));
 
-  if (header) {
-    const token = extractBearerToken(header);
-    if (!token) return unauthorized(c, "Unauthorized");
-
-    const rejected = authenticate(c, token);
-    if (rejected) return rejected;
+  if (token) {
+    try {
+      c.set("user", verifyToken(token));
+    } catch {
+      // token tidak valid / kedaluwarsa / "Bearer null": perlakukan sebagai anonim
+    }
   }
 
   await next();
