@@ -33,6 +33,7 @@ const ALGORITHM = "HS256" as const;
 export interface JwtUserPayload {
   id: number;
   email?: string; // opsional, dipertahankan agar kode lama tidak rusak
+  authVersion?: number;
 }
 
 type TokenType = "access" | "refresh";
@@ -42,12 +43,14 @@ export type VerifiedToken = {
   email?: string;
   jti: string;
   exp: number;
+  authVersion: number;
 };
 
 const payloadSchema = z.object({
   sub: z.string().regex(/^\d+$/),
   typ: z.enum(["access", "refresh"]),
   jti: z.string().min(1),
+  ver: z.number().int().nonnegative().default(0),
   email: z.string().optional(),
 });
 
@@ -60,6 +63,7 @@ const sign = (
 ) => {
   const claims: Record<string, unknown> = { typ };
   if (user.email) claims.email = user.email;
+  claims.ver = user.authVersion ?? 0;
 
   return jwt.sign(claims, secret, {
     algorithm: ALGORITHM,
@@ -106,7 +110,13 @@ const verify = (
       throw new TokenError("invalid");
     }
 
-    return { id: Number(p.sub), email: p.email, jti: p.jti, exp };
+    return {
+      id: Number(p.sub),
+      email: p.email,
+      jti: p.jti,
+      exp,
+      authVersion: p.ver,
+    };
   } catch (err) {
     if (err instanceof TokenError) throw err;
     if (err instanceof jwt.TokenExpiredError) throw new TokenError("expired");

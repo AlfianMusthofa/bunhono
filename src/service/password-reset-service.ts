@@ -9,6 +9,7 @@ import bcrypt from "bcryptjs";
 import { BCRYPT_COST } from "./user-service";
 import { RefreshToken } from "../models/refreshToken.model";
 import { Op } from "sequelize";
+import { revokeUserAccessTokens } from "./auth-service";
 
 const FRONTEND_URL = process.env.FRONTEND_URL;
 if (!FRONTEND_URL) throw new Error("FRONTEND_URL must be set");
@@ -50,6 +51,10 @@ export const resetPassword = async (token: string, newPassword: string) => {
   }
 
   const passwordHash = await bcrypt.hash(newPassword, BCRYPT_COST);
+
+  // Bump before the DB transaction: if persistence later fails, invalidating
+  // existing sessions is still safe; successful resets revoke access JWTs too.
+  await revokeUserAccessTokens(record.userId);
 
   await sequelize.transaction(async (t) => {
     const [affected] = await PasswordResetToken.update(

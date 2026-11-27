@@ -10,7 +10,7 @@ export const registeredSchema = z.object({
 });
 
 export const loginSchema = z.object({
-  email: z.string().email(),
+  email,
   password: z.string().min(6),
 });
 
@@ -19,7 +19,7 @@ export const sendOtpSchema = z.object({ email });
 export const verifyOtpSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email,
-  password: z.string().min(8).max(72),
+  password: z.string().min(6).max(72),
   otp: z.string().regex(/^\d{6}$/),
 });
 

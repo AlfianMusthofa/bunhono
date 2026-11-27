@@ -11,10 +11,20 @@ import {
 import { verifyRefreshToken } from "../utils/jwt";
 import { RefreshToken } from "../models/refreshToken.model";
 import { generateOTP, sendOTP } from "../service/OTPService";
+import { hashOTP } from "../service/otp-hash";
+import { withOtpEmailLock } from "../service/otp-lock";
 import { OtpCodes } from "../models/otp_codes";
 import { RegisterUserServive } from "../service/user-service";
-import { createAuthSession, hashToken } from "../service/auth-service";
+import {
+  createAuthSession,
+  hashToken,
+  revokeCurrentAccessToken,
+  revokeSessionAccessToken,
+} from "../service/auth-service";
+import { verifyToken } from "../utils/jwt";
 import { rateLimit } from "../utils/rateLimiter";
+import { sequelize } from "../config/database";
+import { Op } from "sequelize";
 import {
   requestPasswordReset,
   resetPassword as resetPasswordService,
@@ -34,6 +44,15 @@ export class AuthController {
     const parsed = loginSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ message: "Invalid input" }, 400);
     const { email, password } = parsed.data;
+
+    const accountLimit = await rateLimit(
+      `rate-limit:login-account:${email}`,
+      10,
+      900,
+    );
+    if (!accountLimit.allowed) {
+      return c.json({ message: "Too many requests. Try again later." }, 429);
+    }
 
     const user = await User.findOne({ where: { email } });
 
@@ -56,9 +75,20 @@ export class AuthController {
     const refreshToken = body?.refreshToken;
 
     if (typeof refreshToken === "string" && refreshToken) {
-      await RefreshToken.destroy({
+      const removed = await RefreshToken.destroy({
         where: { tokenHash: hashToken(refreshToken) },
       });
+      if (removed > 0) await revokeSessionAccessToken(refreshToken);
+    }
+    const authorization = c.req.header("authorization") ?? "";
+    const accessToken = authorization.match(/^Bearer\s+(\S+)$/i)?.[1];
+    if (accessToken) {
+      try {
+        const payload = verifyToken(accessToken);
+        await revokeCurrentAccessToken(payload.jti, payload.exp);
+      } catch {
+        // Logout remains successful if the supplied access token is already invalid.
+      }
     }
     return c.json({ message: "Logout success" });
   }
@@ -77,17 +107,22 @@ export class AuthController {
       return c.json({ message: "Invalid refresh token" }, 401);
     }
 
-    const consumed = await RefreshToken.destroy({
-      where: { userId: payload.id, tokenHash: hashToken(refreshToken) },
+    const session = await sequelize.transaction(async (transaction) => {
+      const consumed = await RefreshToken.destroy({
+        where: { userId: payload.id, tokenHash: hashToken(refreshToken) },
+        transaction,
+      });
+      if (consumed === 0) return null;
+
+      const user = await User.findByPk(payload.id, { transaction });
+      if (!user) return null;
+
+      return createAuthSession(user, transaction);
     });
-    if (consumed === 0) {
+    if (!session) {
       return c.json({ message: "Invalid refresh token" }, 401);
     }
-
-    const user = await User.findByPk(payload.id);
-    if (!user) return c.json({ message: "Invalid refresh token" }, 401);
-
-    const session = await createAuthSession(user);
+    await revokeSessionAccessToken(refreshToken);
     return c.json(session);
   }
 
@@ -118,41 +153,58 @@ export class AuthController {
         return c.json({ success: false, message: "Invalid email" }, 400);
       }
       const { email } = parsed.data;
-      const otp = generateOTP();
-
-      const existingEmail = await User.findOne({
-        where: { email },
-      });
-
-      if (existingEmail) {
+      const accountLimit = await rateLimit(
+        `rate-limit:otp-send-email:${email}`,
+        3,
+        300,
+      );
+      if (!accountLimit.allowed) {
         return c.json(
-          {
-            success: false,
-            message: "Email already registered.",
-          },
-          400,
+          { success: false, message: "Too many requests. Try again later." },
+          429,
         );
       }
+      const response = await withOtpEmailLock(email, async () => {
+        const existingEmail = await User.findOne({ where: { email } });
 
-      await OtpCodes.destroy({
-        where: {
+        if (existingEmail) {
+          return c.json({
+            success: true,
+            message:
+              "Jika email dapat digunakan, instruksi selanjutnya akan dikirim.",
+          });
+        }
+
+        const otp = generateOTP();
+        await OtpCodes.destroy({
+          where: {
+            email,
+            isUsed: false,
+          },
+        });
+
+        await OtpCodes.create({
           email,
-          isUsed: false,
-        },
+          code: hashOTP(email, otp),
+          expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+        });
+
+        await sendOTP(email, otp);
+
+        return c.json({
+          success: true,
+          message:
+            "Jika email dapat digunakan, instruksi selanjutnya akan dikirim.",
+        });
       });
 
-      await OtpCodes.create({
-        email,
-        code: otp,
-        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
-      });
-
-      await sendOTP(email, otp);
-
-      return c.json({
-        success: true,
-        message: "OTP has been send!",
-      });
+      if (!response) {
+        return c.json(
+          { success: false, message: "OTP request is already in progress." },
+          429,
+        );
+      }
+      return response;
     } catch (error) {
       console.error("[send-otp] failed", error);
       return c.json(
@@ -174,11 +226,24 @@ export class AuthController {
         return c.json({ success: false, message: "Invalid input" }, 400);
       }
       const { name, email, password, otp } = parsed.data;
+      const otpHash = hashOTP(email, otp);
+
+      const accountLimit = await rateLimit(
+        `rate-limit:otp-verify-email:${email}`,
+        5,
+        300,
+      );
+      if (!accountLimit.allowed) {
+        return c.json(
+          { success: false, message: "Too many attempts. Try again later." },
+          429,
+        );
+      }
 
       const otpData = await OtpCodes.findOne({
         where: {
           email,
-          code: otp,
+          code: otpHash,
           isUsed: false,
         },
         order: [["createdAt", "DESC"]],
@@ -204,10 +269,26 @@ export class AuthController {
         );
       }
 
-      const user = await RegisterUserServive(name, email, password);
-
-      otpData.isUsed = true;
-      await otpData.save();
+      const user = await sequelize.transaction(async (transaction) => {
+        const [claimed] = await OtpCodes.update(
+          { isUsed: true },
+          {
+            where: {
+              id: otpData.id,
+              email,
+              code: otpHash,
+              isUsed: false,
+              expiresAt: { [Op.gt]: new Date() },
+            },
+            transaction,
+          },
+        );
+        if (claimed !== 1) return null;
+        return RegisterUserServive(name, email, password, transaction);
+      });
+      if (!user) {
+        return c.json({ success: false, message: "OTP is not valid!" }, 400);
+      }
 
       const { accessToken, refreshToken } = await createAuthSession(user);
 

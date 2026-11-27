@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { Event } from "../models/event.model";
 import { User } from "../models/user.model";
-import { Op, UniqueConstraintError } from "sequelize";
+import { Op, UniqueConstraintError, type Transaction } from "sequelize";
 import { EventStatus } from "../models/eventStatus.model";
 import { Certificate } from "../models/certificate.model";
 import { saveImage } from "../utils/upload";
@@ -254,10 +254,11 @@ export const RegisterUserServive = async (
   name: string,
   email: string,
   password: string,
+  transaction?: Transaction,
 ) => {
   const normalized = email.trim().toLowerCase();
 
-  if (await User.findOne({ where: { email: normalized } })) {
+  if (await User.findOne({ where: { email: normalized }, transaction })) {
     throw new BadRequestError("Email already exist");
   }
 
@@ -268,7 +269,7 @@ export const RegisterUserServive = async (
       name: name.trim(),
       email: normalized,
       password: hashedPassword,
-    });
+    }, { transaction });
     await deleteCacheByPattern("users:*");
     return user;
   } catch (err) {
