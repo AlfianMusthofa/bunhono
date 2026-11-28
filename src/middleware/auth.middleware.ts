@@ -2,6 +2,7 @@ import type { Context, Next } from "hono";
 import { TokenError, verifyToken, type VerifiedToken } from "../utils/jwt";
 import { createMiddleware } from "hono/factory";
 import redisClient from "../config/redis";
+import { User } from "../models/user.model";
 
 export type AppEnv = { Variables: { user: VerifiedToken } };
 
@@ -83,5 +84,19 @@ export const requireSelf = (param = "id") =>
     if (Number(c.req.param(param)) !== c.get("user").id) {
       return c.json({ message: "Forbidden" }, 403);
     }
+    await next();
+  });
+
+export const requireRole = (role: "user" | "admin" | "organizer") =>
+  createMiddleware<AppEnv>(async (c, next) => {
+    const authUser = c.get("user");
+    const user = await User.findByPk(authUser.id, {
+      attributes: ["id", "role"],
+    });
+
+    if (!user || user.role !== role) {
+      return c.json({ message: "Forbidden" }, 403);
+    }
+
     await next();
   });

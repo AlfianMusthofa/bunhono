@@ -1,5 +1,6 @@
 import { DataTypes, Model } from "sequelize";
 import { sequelize } from "../config/database";
+import type { User } from "./user.model";
 
 export class Organizers extends Model {
   declare id: number;
@@ -17,6 +18,8 @@ export class Organizers extends Model {
   declare youtube?: string;
   declare followers?: number;
   declare status: string;
+  declare ownerUserId: number | null;
+  declare owner?: User;
 }
 
 Organizers.init(
@@ -76,10 +79,23 @@ Organizers.init(
     status: {
       type: DataTypes.STRING,
     },
+    ownerUserId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      references: { model: "users", key: "id" },
+      onDelete: "SET NULL",
+    },
   },
   {
     sequelize,
     tableName: "organizers",
     timestamps: true,
+    indexes: [
+      {
+        name: "organizers_owner_user_id_unique",
+        unique: true,
+        fields: ["ownerUserId"],
+      },
+    ],
   },
 );

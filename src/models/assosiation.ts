@@ -49,6 +49,17 @@ Event.belongsToMany(User, {
 User.hasMany(RefreshToken, { foreignKey: "userId" });
 RefreshToken.belongsTo(User, { foreignKey: "userId" });
 
+User.hasOne(Organizers, {
+  foreignKey: "ownerUserId",
+  as: "organizerProfile",
+  onDelete: "SET NULL",
+});
+Organizers.belongsTo(User, {
+  foreignKey: "ownerUserId",
+  as: "owner",
+  onDelete: "SET NULL",
+});
+
 EventStatus.hasMany(Event, {
   foreignKey: "statusId",
   as: "events",

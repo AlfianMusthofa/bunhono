@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import bcrypt from "bcryptjs";
 import { User } from "../models/user.model";
+import { Organizers } from "../models/organizers.model";
 import {
   forgotPasswordSchema,
   loginSchema,
@@ -37,10 +38,34 @@ const publicUser = (u: User) => ({
   name: u.name,
   email: u.email,
   image: u.image,
+  role: u.role,
+  organizerProfile: u.organizerProfile
+    ? {
+        id: u.organizerProfile.id,
+        name: u.organizerProfile.name,
+        slug: u.organizerProfile.slug,
+        status: u.organizerProfile.status,
+      }
+    : null,
 });
 
 export class AuthController {
   static async login(c: Context) {
+    return AuthController.authenticate(c);
+  }
+
+  static async adminLogin(c: Context) {
+    return AuthController.authenticate(c, "admin");
+  }
+
+  static async organizerLogin(c: Context) {
+    return AuthController.authenticate(c, "organizer");
+  }
+
+  private static async authenticate(
+    c: Context,
+    requiredRole?: "admin" | "organizer",
+  ) {
     const parsed = loginSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ message: "Invalid input" }, 400);
     const { email, password } = parsed.data;
@@ -54,11 +79,20 @@ export class AuthController {
       return c.json({ message: "Too many requests. Try again later." }, 429);
     }
 
-    const user = await User.findOne({ where: { email } });
+    const user = await User.findOne({
+      where: { email },
+      include: [
+        {
+          model: Organizers,
+          as: "organizerProfile",
+          attributes: ["id", "name", "slug", "status"],
+        },
+      ],
+    });
 
     const match = await bcrypt.compare(password, user?.password ?? DUMMY_HASH);
 
-    if (!user || !match) {
+    if (!user || !match || (requiredRole && user.role !== requiredRole)) {
       return c.json({ message: "Email or password is incorrect" }, 401);
     }
 
@@ -134,14 +168,21 @@ export class AuthController {
     }
 
     const user = await User.findByPk(authUser.id, {
-      attributes: ["id", "name", "email", "image"],
+      attributes: ["id", "name", "email", "image", "role"],
+      include: [
+        {
+          model: Organizers,
+          as: "organizerProfile",
+          attributes: ["id", "name", "slug", "status"],
+        },
+      ],
     });
 
     if (!user) {
       return c.json({ message: "User not found" }, 404);
     }
 
-    return c.json(user);
+    return c.json(publicUser(user));
   }
 
   static async sendOTPReg(c: Context) {
@@ -299,6 +340,7 @@ export class AuthController {
           name: user.name,
           email: user.email,
           image: user.image,
+          role: user.role,
         },
         accessToken,
         refreshToken,

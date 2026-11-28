@@ -65,7 +65,6 @@ Payment.init(
     externalId: {
       type: DataTypes.STRING,
       allowNull: true,
-      unique: true,
     },
 
     paymentUrl: {
@@ -100,6 +99,11 @@ Payment.init(
     timestamps: true,
 
     indexes: [
+      {
+        name: "payments_external_id_unique",
+        unique: true,
+        fields: ["externalId"],
+      },
       {
         fields: ["userId", "eventId"],
       },

@@ -11,6 +11,16 @@ authRoute.post(
   AuthController.login,
 );
 authRoute.post(
+  "/admin/login",
+  rateLimitMiddleware("admin-login", 5, 60),
+  AuthController.adminLogin,
+);
+authRoute.post(
+  "/organizer/login",
+  rateLimitMiddleware("organizer-login", 5, 60),
+  AuthController.organizerLogin,
+);
+authRoute.post(
   "/refresh",
   rateLimitMiddleware("refresh", 30, 60),
   AuthController.refresh,

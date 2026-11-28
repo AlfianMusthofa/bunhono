@@ -16,7 +16,7 @@ try {
   await OtpCodes.sync();
 
   if (process.env.NODE_ENV !== "production") {
-    await sequelize.sync();
+    await sequelize.sync({ alter: true });
   }
 
   if (process.env.RUN_JOBS !== "false") {

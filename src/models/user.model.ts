@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import { sequelize } from "../config/database";
 import type { FaceCredential } from "./faceCredential.model";
+import type { Organizers } from "./organizers.model";
 
 export class User extends Model {
   declare id: number;
@@ -8,9 +9,11 @@ export class User extends Model {
   declare email: string;
   declare password: string;
   declare image: string | null;
+  declare role: "user" | "admin" | "organizer";
   declare total_points: number;
   declare Events?: Event;
   declare faceCredential?: FaceCredential;
+  declare organizerProfile?: Organizers;
   toJSON() {
     const values = { ...this.get() } as Record<string, unknown>;
     delete values.password;
@@ -36,6 +39,11 @@ User.init(
     password: {
       type: DataTypes.STRING,
       allowNull: false,
+    },
+    role: {
+      type: DataTypes.ENUM("user", "admin", "organizer"),
+      allowNull: false,
+      defaultValue: "user",
     },
     image: {
       type: DataTypes.STRING,

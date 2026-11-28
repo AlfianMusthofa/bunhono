@@ -269,6 +269,7 @@ export const RegisterUserServive = async (
       name: name.trim(),
       email: normalized,
       password: hashedPassword,
+      role: "user",
     }, { transaction });
     await deleteCacheByPattern("users:*");
     return user;
