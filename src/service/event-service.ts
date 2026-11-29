@@ -13,6 +13,8 @@ import { BadRequestError } from "../errors/BadRequestError";
 import { NotFoundError } from "../errors/NotFoundError";
 import { Organizers } from "../models/organizers.model";
 import { EventFAQ } from "../models/eventFaq.model";
+import { Payment } from "../models/payment.model";
+import { PaymentRequiredError } from "../errors/PaymentRequiredError";
 
 interface EventProps {
   limit?: number;
@@ -333,20 +335,39 @@ export class EventService {
       throw new NotFoundError("Event not found!");
     }
 
+    const existingParticipant = await EventParticipantModel.findOne({
+      where: { userId, eventId },
+    });
+    if (existingParticipant) {
+      return { participant: existingParticipant, created: false };
+    }
+
+    if (event.priceType === "paid") {
+      const paidPayment = await Payment.findOne({
+        where: { userId, eventId, status: "PAID" },
+      });
+      if (!paidPayment) {
+        throw new PaymentRequiredError();
+      }
+    }
+
     try {
-      await EventParticipantModel.create({
+      const participant = await EventParticipantModel.create({
         userId,
         eventId,
         ticketCode,
       });
+      return { participant, created: true };
     } catch (err) {
       if (err instanceof UniqueConstraintError) {
+        const participant = await EventParticipantModel.findOne({
+          where: { userId, eventId },
+        });
+        if (participant) return { participant, created: false };
         throw new BadRequestError("User already joined!");
       }
       throw err;
     }
-
-    return true;
   }
 
   static async CreateEventService(

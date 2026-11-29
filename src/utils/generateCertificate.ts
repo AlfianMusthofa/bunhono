@@ -1,17 +1,11 @@
 import PDFDocument from "pdfkit";
-import { createCanvas, loadImage, registerFont } from "canvas";
+import { createCanvas, loadImage } from "canvas";
 import path from "path";
 
 const fontPath = path.join(
   process.cwd(),
   "src/assets/fonts/GreatVibes-Regular.ttf",
 );
-
-registerFont(fontPath, {
-  family: "GreatVibes",
-  weight: "normal",
-  style: "normal",
-});
 
 export const generateCertificate = async ({
   templateUrl,
@@ -27,12 +21,6 @@ export const generateCertificate = async ({
 
   ctx.drawImage(image, 0, 0);
 
-  ctx.font = "normal 100px GreatVibes";
-  ctx.fillStyle = "#000";
-  ctx.textAlign = "center";
-
-  ctx.fillText(participantName, canvas.width / 2, canvas.height / 2);
-
   const imageBuffer = canvas.toBuffer("image/png");
 
   const doc = new PDFDocument({
@@ -46,6 +34,17 @@ export const generateCertificate = async ({
   doc.image(imageBuffer, 0, 0, {
     width: canvas.width,
     height: canvas.height,
+  });
+
+  doc.font(fontPath).fontSize(100).fillColor("#000");
+  const textHeight = doc.heightOfString(participantName, {
+    width: canvas.width,
+    lineBreak: false,
+  });
+  doc.text(participantName, 0, (canvas.height - textHeight) / 2, {
+    width: canvas.width,
+    align: "center",
+    lineBreak: false,
   });
 
   doc.end();

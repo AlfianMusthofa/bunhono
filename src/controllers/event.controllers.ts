@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import QRCode from "qrcode";
 import { SendTicketEmail } from "../utils/SendTicketEmail";
 import { EventService } from "../service/event-service";
+import { ApiError } from "../errors/ApiError";
 
 export class EventContoller {
   static async getAllEvents(c: Context) {
@@ -136,10 +137,14 @@ export class EventContoller {
     try {
       const event = await Event.findByPk(eventId);
 
-      await EventService.joinEventService(userId, eventId, ticketCode);
-      const qrCode = await QRCode.toDataURL(ticketCode);
+      const { participant, created } = await EventService.joinEventService(
+        userId,
+        eventId,
+        ticketCode,
+      );
+      const qrCode = await QRCode.toDataURL(participant.ticketCode);
 
-      if (event?.locationType === "offline") {
+      if (created && event?.locationType === "offline") {
         setTimeout(() => {
           SendTicketEmail(emailUser, qrCode, {
             title: event.title,
@@ -159,6 +164,9 @@ export class EventContoller {
         200,
       );
     } catch (error: any) {
+      if (error instanceof ApiError) {
+        return c.json({ message: error.message }, error.status as 400 | 402 | 404);
+      }
       return c.json({ message: "Internal server error!" }, 500);
     }
   }
