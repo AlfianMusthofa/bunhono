@@ -385,6 +385,7 @@ export class EventService {
     meetingLink: string,
     priceType: string,
     price: number,
+    organizerId: number,
   ) {
     const slug = generateSlug(title);
 
@@ -394,6 +395,10 @@ export class EventService {
 
     if (!description) {
       throw new BadRequestError("Description is required!");
+    }
+
+    if (!organizerId) {
+      throw new BadRequestError("Organizer is required!");
     }
 
     if (!locationType || !["offline", "online"].includes(locationType)) {
@@ -463,6 +468,7 @@ export class EventService {
       capacity,
       priceType,
       price,
+      organizerId,
     });
 
     return event;

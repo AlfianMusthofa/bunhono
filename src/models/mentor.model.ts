@@ -1,5 +1,6 @@
 import { DataTypes, Model } from "sequelize";
 import { sequelize } from "../config/database";
+import type { Organizers } from "./organizers.model";
 
 export class Mentor extends Model {
   declare id: number;
@@ -7,6 +8,7 @@ export class Mentor extends Model {
   declare position: string;
   declare bio: string;
   declare image: string;
+  declare organizer?: Organizers;
 }
 
 Mentor.init(
@@ -31,6 +33,12 @@ Mentor.init(
     image: {
       type: DataTypes.STRING,
       allowNull: false,
+    },
+    organizerId: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      references: { model: "organizers", key: "id" },
+      onDelete: "CASCADE",
     },
   },
   {

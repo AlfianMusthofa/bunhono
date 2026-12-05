@@ -53,6 +53,7 @@ export class EventContoller {
     const meetingLink = formData.get("meetingLink") as string;
     const priceType = formData.get("priceType") as string;
     const price = Number(formData.get("price"));
+    const organizerId = Number(formData.get("organizerId"));
 
     try {
       const event = await EventService.CreateEventService(
@@ -70,6 +71,7 @@ export class EventContoller {
         meetingLink,
         priceType,
         price,
+        organizerId,
       );
 
       return c.json(event);
@@ -165,7 +167,10 @@ export class EventContoller {
       );
     } catch (error: any) {
       if (error instanceof ApiError) {
-        return c.json({ message: error.message }, error.status as 400 | 402 | 404);
+        return c.json(
+          { message: error.message },
+          error.status as 400 | 402 | 404,
+        );
       }
       return c.json({ message: "Internal server error!" }, 500);
     }
@@ -173,6 +178,10 @@ export class EventContoller {
 
   static async getEventById(c: Context) {
     const id = Number(c.req.param("id"));
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return c.json({ message: "Invalid event ID" }, 400);
+    }
 
     const event = await EventService.getEventByIdFunction({ id });
 

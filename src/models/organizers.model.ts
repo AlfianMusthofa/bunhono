@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import { sequelize } from "../config/database";
 import type { User } from "./user.model";
+import type { Mentor } from "./mentor.model";
 
 export class Organizers extends Model {
   declare id: number;
@@ -16,10 +17,11 @@ export class Organizers extends Model {
   declare instagram?: string;
   declare facebook?: string;
   declare youtube?: string;
-  declare followers?: number;
+  declare followers: number;
   declare status: string;
   declare ownerUserId: number | null;
   declare owner?: User;
+  declare mentors?: Mentor[];
 }
 
 Organizers.init(
@@ -75,15 +77,16 @@ Organizers.init(
     followers: {
       type: DataTypes.INTEGER,
       allowNull: true,
+      defaultValue: 0,
     },
     status: {
       type: DataTypes.STRING,
     },
     ownerUserId: {
       type: DataTypes.INTEGER,
-      allowNull: true,
+      allowNull: false,
       references: { model: "users", key: "id" },
-      onDelete: "SET NULL",
+      onDelete: "RESTRICT",
     },
   },
   {

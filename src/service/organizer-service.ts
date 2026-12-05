@@ -1,9 +1,12 @@
-import { Op } from "sequelize";
+import { Op, Transaction } from "sequelize";
 import { Organizers } from "../models/organizers.model";
 import { Event } from "../models/event.model";
 import { Category } from "../models/category.model";
 import { EventStatus } from "../models/eventStatus.model";
 import { Mentor } from "../models/mentor.model";
+import { sequelize } from "../config/database";
+import { OrganizerFollower } from "../models/organizerFollowers.model";
+import { AppError } from "../utils/appError";
 
 export class OrganizerService {
   static async getAllOrganizerFunc({
@@ -125,5 +128,73 @@ export class OrganizerService {
     });
 
     return events;
+  }
+
+  private static async assertOrganizerExists(
+    organizerId: number,
+    transaction?: Transaction,
+  ) {
+    const organizer = await Organizers.findByPk(organizerId, {
+      attributes: ["id", "ownerUserId"],
+      transaction,
+    });
+    if (!organizer) throw new AppError("Organizer not found", 404);
+    return organizer;
+  }
+
+  static async followOrganizer(userId: number, organizerId: number) {
+    return sequelize.transaction(async (t) => {
+      const organizer = await Organizers.findByPk(organizerId, {
+        transaction: t,
+      });
+      if (!organizer) throw new Error("ORGANIZER_NOT_FOUND");
+
+      if (organizer.ownerUserId === userId)
+        throw new Error("CANNOT_FOLLOW_SELF");
+
+      const [, created] = await OrganizerFollower.findOrCreate({
+        where: { userId, organizerId },
+        transaction: t,
+      });
+
+      if (created) {
+        await Organizers.increment("followers", {
+          by: 1,
+          where: { id: organizerId },
+          transaction: t,
+        });
+      }
+      return { following: true };
+    });
+  }
+
+  static async unfollowOrganizer(userId: number, organizerId: number) {
+    return sequelize.transaction(async (t) => {
+      await this.assertOrganizerExists(organizerId, t);
+
+      const deleted = await OrganizerFollower.destroy({
+        where: { userId, organizerId },
+        transaction: t,
+      });
+
+      if (deleted > 0) {
+        await Organizers.decrement("followers", {
+          by: 1,
+          where: { id: organizerId },
+          transaction: t,
+        });
+      }
+      return { following: false };
+    });
+  }
+
+  static async isFollowing(userId: number, organizerId: number) {
+    await this.assertOrganizerExists(organizerId);
+
+    const row = await OrganizerFollower.findOne({
+      where: { userId, organizerId },
+      attributes: ["id"],
+    });
+    return !!row;
   }
 }

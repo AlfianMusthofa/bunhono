@@ -57,7 +57,10 @@ export const createAuthSession = async (
   return { accessToken, refreshToken };
 };
 
-export const revokeCurrentAccessToken = async (jti: string, expiresAt: number) => {
+export const revokeCurrentAccessToken = async (
+  jti: string,
+  expiresAt: number,
+) => {
   const ttl = Math.max(expiresAt - Math.floor(Date.now() / 1000), 1);
   await redisClient.set(`auth:revoked:${jti}`, "1", { EX: ttl });
 };

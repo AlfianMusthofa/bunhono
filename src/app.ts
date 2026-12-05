@@ -36,7 +36,11 @@ const allowedOrigins = (process.env.CORS_ORIGINS ?? "http://localhost:5173")
 app.use(
   cors({
     origin: allowedOrigins,
-    allowHeaders: ["Content-Type", "Authorization"],
+    allowHeaders: [
+      "Content-Type",
+      "Authorization",
+      "ngrok-skip-browser-warning",
+    ],
     allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
     maxAge: 600,
   }),

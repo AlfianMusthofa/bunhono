@@ -96,10 +96,17 @@ export class AuthController {
       return c.json({ message: "Email or password is incorrect" }, 401);
     }
 
+    let hasOrganizerProfile = false;
+
+    if (user.role === "organizer") {
+      hasOrganizerProfile = !!user.organizerProfile;
+    }
+
     const session = await createAuthSession(user);
     return c.json({
       message: "Login Success",
       user: publicUser(user),
+      hasOrganizerProfile,
       ...session,
     });
   }

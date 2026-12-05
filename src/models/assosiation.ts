@@ -7,7 +7,6 @@ import { RefreshToken } from "./refreshToken.model";
 import { EventStatus } from "./eventStatus.model";
 import { Certificate } from "./certificate.model";
 import { Article } from "./article.model";
-import { Tags } from "./tags.model";
 import { Like } from "./like.model";
 import { Comment } from "./comment.model";
 import { Review } from "./review.model";
@@ -15,6 +14,7 @@ import { Organizers } from "./organizers.model";
 import { EventFAQ } from "./eventFaq.model";
 import { Payment } from "./payment.model";
 import { FaceCredential } from "./faceCredential.model";
+import { OrganizerFollower } from "./organizerFollowers.model";
 
 Category.hasMany(Event, {
   foreignKey: "categoryId",
@@ -151,5 +151,22 @@ FaceCredential.belongsTo(User, {
   foreignKey: "userId",
   as: "user",
 });
+
+Organizers.belongsToMany(User, {
+  through: OrganizerFollower,
+  foreignKey: "organizerId",
+  otherKey: "userId",
+  as: "followerUsers",
+});
+
+User.belongsToMany(Organizers, {
+  through: OrganizerFollower,
+  foreignKey: "userId",
+  otherKey: "organizerId",
+  as: "followedOrganizers",
+});
+
+Organizers.hasMany(Mentor, { foreignKey: "organizerId", as: "mentors" });
+Mentor.belongsTo(Organizers, { foreignKey: "organizerId", as: "organizer" });
 
 export { Event, Mentor, Category };
