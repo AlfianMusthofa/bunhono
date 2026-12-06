@@ -15,15 +15,10 @@ const mentorRoute = new Hono();
 
 mentorRoute.get("/", getAllMentors);
 
-mentorRoute.get(
-  "/admin/mentors",
-  authMiddleware,
-  requireAdmin,
-  getAdminMentors,
-);
+mentorRoute.get("/admin", authMiddleware, requireAdmin, getAdminMentors);
 
 mentorRoute.get(
-  "/organizer/mentors",
+  "/organizer",
   authMiddleware,
   requireOrganizer,
   getOrganizerMentors,
@@ -31,18 +26,8 @@ mentorRoute.get(
 
 mentorRoute.put("/:id", authMiddleware, requireOrganizer, updateMentor);
 
-mentorRoute.post(
-  "/organizer/mentors",
-  authMiddleware,
-  requireOrganizer,
-  addMentor,
-);
+mentorRoute.post("/organizer", authMiddleware, requireOrganizer, addMentor);
 
-mentorRoute.post(
-  "/admin/mentors",
-  authMiddleware,
-  requireAdmin,
-  adminAddMentor,
-);
+mentorRoute.post("/admin", authMiddleware, requireAdmin, adminAddMentor);
 
 export default mentorRoute;

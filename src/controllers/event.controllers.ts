@@ -6,6 +6,11 @@ import QRCode from "qrcode";
 import { SendTicketEmail } from "../utils/SendTicketEmail";
 import { EventService } from "../service/event-service";
 import { ApiError } from "../errors/ApiError";
+import { formatEventList, parseEventQuery } from "../helper/eventParsingQuery";
+import { parseEventForm, text } from "../helper/eventParsingForm";
+import { Organizers } from "../models/organizers.model";
+import { BadRequestError } from "../errors/BadRequestError";
+import { NotFoundError } from "../errors/NotFoundError";
 
 export class EventContoller {
   static async getAllEvents(c: Context) {
@@ -36,48 +41,67 @@ export class EventContoller {
     });
   }
 
+  static async getAdminEvents(c: Context) {
+    const organizerId = Number(c.req.query("organizerId"));
+
+    const result = await EventService.getAllEventsFunction({
+      ...parseEventQuery(c),
+      organizer:
+        Number.isInteger(organizerId) && organizerId > 0
+          ? organizerId
+          : undefined,
+    });
+
+    return c.json(formatEventList(result));
+  }
+
+  static async getOrganizerEvents(c: Context) {
+    const organizer = c.get("organizer");
+
+    const result = await EventService.getAllEventsFunction({
+      ...parseEventQuery(c),
+      organizer: organizer.id,
+    });
+
+    return c.json(formatEventList(result));
+  }
+
   static async createEvent(c: Context) {
+    const organizer = c.get("organizer");
     const formData = await c.req.formData();
 
-    const title = formData.get("title") as string;
-    const location = formData.get("location") as string;
-    const description = formData.get("description") as string;
-    const startAtRaw = formData.get("startAt") as string;
-    const endAtRaw = formData.get("endAt") as string;
-    const mentorId = Number(formData.get("mentorId"));
-    const categoryId = Number(formData.get("categoryId"));
-    const statusId = Number(formData.get("statusId"));
-    const capacity = Number(formData.get("capacity"));
-    const imageFile = formData.get("image") as File;
-    const locationType = formData.get("locationType") as string;
-    const meetingLink = formData.get("meetingLink") as string;
-    const priceType = formData.get("priceType") as string;
-    const price = Number(formData.get("price"));
-    const organizerId = Number(formData.get("organizerId"));
+    const event = await EventService.CreateEventService({
+      ...parseEventForm(formData),
+      organizerId: organizer.id,
+    });
 
-    try {
-      const event = await EventService.CreateEventService(
-        title,
-        location,
-        description,
-        startAtRaw,
-        endAtRaw,
-        mentorId,
-        statusId,
-        categoryId,
-        capacity,
-        imageFile,
-        locationType,
-        meetingLink,
-        priceType,
-        price,
-        organizerId,
-      );
+    return c.json({ message: "Event created", event }, 201);
+  }
 
-      return c.json(event);
-    } catch (error: any) {
-      console.log(error);
+  static async adminCreateEvent(c: Context) {
+    const user = c.get("user");
+    const formData = await c.req.formData();
+    const rawOrganizerId = text(formData, "organizerId");
+
+    let organizer: Organizers | null;
+
+    if (rawOrganizerId) {
+      const id = Number(rawOrganizerId);
+      if (!Number.isInteger(id) || id <= 0) {
+        throw new BadRequestError("Invalid organizer id");
+      }
+      organizer = await Organizers.findByPk(id);
+    } else {
+      organizer = await Organizers.findOne({ where: { ownerUserId: user.id } });
     }
+    if (!organizer) throw new NotFoundError("Organizer not found");
+
+    const event = await EventService.CreateEventService({
+      ...parseEventForm(formData),
+      organizerId: organizer.id,
+    });
+
+    return c.json({ message: "Event created", event }, 201);
   }
 
   static async updateEvent(c: Context) {

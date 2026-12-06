@@ -3,8 +3,14 @@ import { TokenError, verifyToken, type VerifiedToken } from "../utils/jwt";
 import { createMiddleware } from "hono/factory";
 import redisClient from "../config/redis";
 import { User } from "../models/user.model";
+import type { Organizers } from "../models/organizers.model";
 
-export type AppEnv = { Variables: { user: VerifiedToken } };
+export type AppEnv = {
+  Variables: {
+    user: VerifiedToken;
+    organizer: Organizers;
+  };
+};
 
 const extractBearerToken = (header?: string): string | null => {
   if (!header) return null;

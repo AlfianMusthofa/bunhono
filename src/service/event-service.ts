@@ -23,6 +23,33 @@ interface EventProps {
   slug?: string;
 }
 
+type CreateEventInput = {
+  title: string;
+  description: string;
+  location: string;
+  meetingLink: string;
+  locationType: string;
+  priceType: string;
+  price: number;
+  startAtRaw: string;
+  endAtRaw: string;
+  mentorId: number;
+  categoryId: number;
+  statusId: number;
+  capacity: number;
+  image: File | null;
+  organizerId: number;
+};
+
+const isHttpUrl = (value: string) => {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
 export class EventService {
   static async getAllEventsFunction({
     limit = 10,
@@ -43,10 +70,13 @@ export class EventService {
 
     const where: any = {};
 
-    if (search) {
-      where.title = {
-        [Op.like]: `%${search}%`,
-      };
+    if (search?.trim()) {
+      const escaped = search.trim().replace(/[\\%_]/g, "\\$&");
+      where.title = { [Op.like]: `%${escaped}%` };
+    }
+
+    if (organizer) {
+      where.organizerId = organizer;
     }
 
     if (category) {
@@ -93,7 +123,13 @@ export class EventService {
       attributes: {
         include: [
           [
-            Sequelize.fn("COUNT", Sequelize.col("EventParticipantModels.id")),
+            Sequelize.fn(
+              "COUNT",
+              Sequelize.fn(
+                "DISTINCT",
+                Sequelize.col("EventParticipantModels.id"),
+              ),
+            ),
             "registered_count",
           ],
         ],
@@ -370,78 +406,80 @@ export class EventService {
     }
   }
 
-  static async CreateEventService(
-    title: string,
-    location: string,
-    description: string,
-    startAtRaw: string,
-    endAtRaw: string,
-    mentorId: number,
-    statusId: number,
-    categoryId: number,
-    capacity: number,
-    image: File,
-    locationType: string,
-    meetingLink: string,
-    priceType: string,
-    price: number,
-    organizerId: number,
-  ) {
+  static async CreateEventService(input: CreateEventInput) {
+    const {
+      title,
+      description,
+      location,
+      meetingLink,
+      locationType,
+      priceType,
+      price,
+      startAtRaw,
+      endAtRaw,
+      mentorId,
+      categoryId,
+      statusId,
+      capacity,
+      image,
+      organizerId,
+    } = input;
+
     const slug = generateSlug(title);
 
-    if (!title) {
-      throw new BadRequestError("Title is required!");
-    }
+    if (!title.trim()) throw new BadRequestError("Title is required!");
 
-    if (!description) {
+    if (!description.trim())
       throw new BadRequestError("Description is required!");
-    }
 
-    if (!organizerId) {
-      throw new BadRequestError("Organizer is required!");
-    }
-
-    if (!locationType || !["offline", "online"].includes(locationType)) {
+    if (!["offline", "online"].includes(locationType)) {
       throw new BadRequestError("Location type is required!");
     }
 
-    if (!priceType || !["free", "paid"].includes(priceType)) {
+    if (!["free", "paid"].includes(priceType)) {
       throw new BadRequestError("Price type is required!");
     }
 
-    if (locationType === "offline" && !location) {
+    if (locationType === "offline" && !location.trim()) {
       throw new BadRequestError("Location is required!");
     }
 
-    if (locationType === "online" && !meetingLink) {
-      throw new BadRequestError("Meeting link is required!");
+    if (locationType === "online" && !isHttpUrl(meetingLink)) {
+      throw new BadRequestError("Meeting link must be a valid http(s) URL!");
     }
 
-    if (priceType == "paid" && !price) {
-      throw new BadRequestError("Price is required!");
+    if (priceType === "paid" && !(price > 0)) {
+      throw new BadRequestError("Price must be greater than 0!");
     }
 
-    if (!startAtRaw || typeof startAtRaw !== "string") {
-      throw new BadRequestError("StartAt is required!");
-    }
-
-    if (!endAtRaw || typeof endAtRaw !== "string") {
-      throw new BadRequestError("EndAt is required!");
+    if (!Number.isInteger(capacity) || capacity <= 0) {
+      throw new BadRequestError("Capacity must be a positive number!");
     }
 
     const startAt = new Date(startAtRaw);
     const endAt = new Date(endAtRaw);
-
-    if (isNaN(endAt.getTime()) || isNaN(startAt.getTime())) {
+    if (isNaN(startAt.getTime()) || isNaN(endAt.getTime())) {
       throw new BadRequestError("Datetime is invalid!");
     }
+    if (endAt <= startAt) {
+      throw new BadRequestError("EndAt must be after StartAt!");
+    }
 
-    const finalLocation = locationType === "offline" ? location : null;
-    const finalMeetingLink = locationType === "online" ? meetingLink : null;
+    const mentor = await Mentor.findOne({
+      where: { id: mentorId, organizerId },
+    });
+    if (!mentor)
+      throw new BadRequestError("Mentor not found for this organizer!");
 
-    let imagePath;
+    const [category, status] = await Promise.all([
+      Category.findByPk(categoryId),
+      EventStatus.findByPk(statusId),
+    ]);
+    if (!category) throw new BadRequestError("Category not found!");
+    if (!status) throw new BadRequestError("Status not found!");
 
-    if (image) {
+    let imagePath: string | undefined;
+    if (image && image.size > 0) {
       if (!image.type.startsWith("image/")) {
         throw new BadRequestError("File must be image!");
       }
@@ -453,13 +491,13 @@ export class EventService {
     }
 
     const event = await Event.create({
-      title,
+      title: title.trim(),
       description,
       startAt,
       endAt,
       locationType,
-      location: finalLocation,
-      meetingLink: finalMeetingLink,
+      location: locationType === "offline" ? location.trim() : null,
+      meetingLink: locationType === "online" ? meetingLink : null,
       mentorId,
       categoryId,
       image: imagePath,
@@ -467,7 +505,7 @@ export class EventService {
       statusId,
       capacity,
       priceType,
-      price,
+      price: priceType === "paid" ? price : 0,
       organizerId,
     });
 

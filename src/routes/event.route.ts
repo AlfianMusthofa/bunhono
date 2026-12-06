@@ -6,28 +6,63 @@ import {
 } from "../controllers/eventParticipant.controllers";
 import { getMyReview } from "../controllers/review.controllers";
 import { EventContoller } from "../controllers/event.controllers";
+import { requireAdmin } from "../middleware/requireAdmin.middleware";
+import { requireOrganizer } from "../middleware/requireOrganizer.middleware";
 
 const eventRoute = new Hono();
 
-eventRoute.post("/", EventContoller.createEvent);
 eventRoute.get("/", EventContoller.getAllEvents);
-eventRoute.get("/upcoming", EventContoller.getUpcomingEventsController);
-eventRoute.patch("/id/:id", EventContoller.updateEvent);
-eventRoute.post("/:id/join", authMiddleware, EventContoller.joinEvent);
-eventRoute.get("/:id", EventContoller.getEventById);
-eventRoute.get("/:id/participants", getEventParticipants);
-eventRoute.get("/slug/:slug", EventContoller.getEventBySlug);
-eventRoute.get("/charts/monthly", EventContoller.getEventMonthlyChart);
-eventRoute.get(
-  "/dashboard/participants/monthly",
-  EventContoller.getParticipantsMonthlyChart,
+
+eventRoute.post(
+  "/admin",
+  authMiddleware,
+  requireAdmin,
+  EventContoller.adminCreateEvent,
 );
+
+eventRoute.post(
+  "/organizer",
+  authMiddleware,
+  requireOrganizer,
+  EventContoller.createEvent,
+);
+
+eventRoute.get("/upcoming", EventContoller.getUpcomingEventsController);
+
+eventRoute.get(
+  "/admin",
+  authMiddleware,
+  requireAdmin,
+  EventContoller.getAdminEvents,
+);
+
+eventRoute.get(
+  "/organizer",
+  authMiddleware,
+  requireOrganizer,
+  EventContoller.getOrganizerEvents,
+);
+
 eventRoute.get(
   "/totalHistory",
   authMiddleware,
   EventContoller.countUserHistory,
 );
+
+eventRoute.get(
+  "/dashboard/participants/monthly",
+  EventContoller.getParticipantsMonthlyChart,
+);
+
+eventRoute.get("/charts/monthly", EventContoller.getEventMonthlyChart);
 eventRoute.post("/checkin", checkinParticipant);
+
+eventRoute.patch("/id/:id", EventContoller.updateEvent);
+eventRoute.post("/:id/join", authMiddleware, EventContoller.joinEvent);
+eventRoute.get("/:id", EventContoller.getEventById);
+eventRoute.get("/:id/participants", getEventParticipants);
+eventRoute.get("/slug/:slug", EventContoller.getEventBySlug);
+
 eventRoute.get("/:eventId/my-review", authMiddleware, getMyReview);
 
 export default eventRoute;
