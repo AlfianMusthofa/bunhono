@@ -30,10 +30,13 @@ import {
   requestPasswordReset,
   resetPassword as resetPasswordService,
 } from "../service/password-reset-service";
+import { OrganizerService } from "../service/organizer-service";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { ApiError } from "../errors/ApiError";
 
 const DUMMY_HASH = bcrypt.hashSync("dummy-password", 10);
 
-const publicUser = (u: User) => ({
+export const publicUser = (u: User) => ({
   id: u.id,
   name: u.name,
   email: u.email,
@@ -273,7 +276,8 @@ export class AuthController {
       if (!parsed.success) {
         return c.json({ success: false, message: "Invalid input" }, 400);
       }
-      const { name, email, password, otp } = parsed.data;
+
+      const { accountType, name, phone, email, password, otp } = parsed.data;
       const otpHash = hashOTP(email, otp);
 
       const accountLimit = await rateLimit(
@@ -298,26 +302,14 @@ export class AuthController {
       });
 
       if (!otpData) {
-        return c.json(
-          {
-            success: false,
-            message: "OTP is not valid!",
-          },
-          400,
-        );
+        return c.json({ success: false, message: "OTP is not valid!" }, 400);
       }
 
       if (otpData.expiresAt < new Date()) {
-        return c.json(
-          {
-            success: false,
-            message: "OTP is not valid!",
-          },
-          400,
-        );
+        return c.json({ success: false, message: "OTP is not valid!" }, 400);
       }
 
-      const user = await sequelize.transaction(async (transaction) => {
+      const result = await sequelize.transaction(async (transaction) => {
         const [claimed] = await OtpCodes.update(
           { isUsed: true },
           {
@@ -332,12 +324,36 @@ export class AuthController {
           },
         );
         if (claimed !== 1) return null;
-        return RegisterUserServive(name, email, password, transaction);
+
+        if (accountType === "organizer") {
+          const user = await RegisterUserServive(
+            name,
+            email,
+            password,
+            transaction,
+            "organizer",
+          );
+          const organizer = await OrganizerService.createProfile(
+            { ownerUserId: user.id, name, email, phone: phone! },
+            transaction,
+          );
+          return { user, organizer };
+        }
+
+        const user = await RegisterUserServive(
+          name,
+          email,
+          password,
+          transaction,
+        );
+        return { user, organizer: null };
       });
-      if (!user) {
+
+      if (!result) {
         return c.json({ success: false, message: "OTP is not valid!" }, 400);
       }
 
+      const { user, organizer } = result;
       const { accessToken, refreshToken } = await createAuthSession(user);
 
       return c.json({
@@ -348,19 +364,28 @@ export class AuthController {
           email: user.email,
           image: user.image,
           role: user.role,
+          ...(organizer && {
+            organizerProfile: {
+              id: organizer.id,
+              name: organizer.name,
+              slug: organizer.slug,
+              status: organizer.status,
+            },
+          }),
         },
+        hasOrganizerProfile: !!organizer,
         accessToken,
         refreshToken,
       });
-    } catch (error) {
+    } catch (error: any) {
+      if (error instanceof ApiError && error.status < 500) {
+        return c.json(
+          { success: false, message: error.message },
+          error.status as ContentfulStatusCode,
+        );
+      }
       console.error(error);
-      return c.json(
-        {
-          success: false,
-          message: "Something wrong!",
-        },
-        500,
-      );
+      return c.json({ success: false, message: "Something wrong!" }, 500);
     }
   }
 

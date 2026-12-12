@@ -255,6 +255,7 @@ export const RegisterUserServive = async (
   email: string,
   password: string,
   transaction?: Transaction,
+  role: "user" | "organizer" = "user",
 ) => {
   const normalized = email.trim().toLowerCase();
 
@@ -265,13 +266,27 @@ export const RegisterUserServive = async (
   const hashedPassword = await bcrypt.hash(password, BCRYPT_COST);
 
   try {
-    const user = await User.create({
-      name: name.trim(),
-      email: normalized,
-      password: hashedPassword,
-      role: "user",
-    }, { transaction });
-    await deleteCacheByPattern("users:*");
+    const user = await User.create(
+      {
+        name: name.trim(),
+        email: normalized,
+        password: hashedPassword,
+        role,
+      },
+      { transaction },
+    );
+
+    const invalidateUserCache = async () => {
+      try {
+        await deleteCacheByPattern("users:*");
+      } catch (error) {
+        console.error("Failed to invalidate users cache", error);
+      }
+    };
+
+    if (transaction) transaction.afterCommit(invalidateUserCache);
+    else await invalidateUserCache();
+
     return user;
   } catch (err) {
     if (err instanceof UniqueConstraintError) {

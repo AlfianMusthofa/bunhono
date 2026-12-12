@@ -11,6 +11,7 @@ import { parseEventForm, text } from "../helper/eventParsingForm";
 import { Organizers } from "../models/organizers.model";
 import { BadRequestError } from "../errors/BadRequestError";
 import { NotFoundError } from "../errors/NotFoundError";
+import { EventHelper } from "../helper/event.helper";
 
 export class EventContoller {
   static async getAllEvents(c: Context) {
@@ -104,48 +105,32 @@ export class EventContoller {
     return c.json({ message: "Event created", event }, 201);
   }
 
-  static async updateEvent(c: Context) {
-    const id = Number(c.req.param("id"));
+  static async updateAdminEvent(c: Context) {
     const formData = await c.req.formData();
-    const title = formData.get("title") as string;
-    const location = formData.get("location") as string;
-    const description = formData.get("description") as string;
-    const startAt = formData.get("startAt") as string;
-    const endAt = formData.get("endAt") as string;
-    const imageEventNew = formData.get("image") as File;
 
-    const statusIdRaw = Number(formData.get("statusId"));
-    const categoryIdRaw = Number(formData.get("categoryId"));
-    const mentorIdRaw = Number(formData.get("mentorId"));
-    const capacityRaw = Number(formData.get("capacity"));
-    const meetingLinkRaw = formData.get("meetingLink") as string;
-    const priceTypeRaw = formData.get("priceType") as string;
-    const locationTypeRaw = formData.get("locationType") as string;
-    const priceRaw = Number(formData.get("capacity"));
+    const event = await EventService.UpdateEventService(
+      {
+        id: EventHelper.parseEventId(c),
+        allowStatusChange: true,
+      },
+      EventHelper.parseEventUpdateForm(formData),
+    );
+    return c.json({ message: "Event updated", event });
+  }
 
-    try {
-      const event = await EventService.UpdateEventService(
-        id,
-        title,
-        location,
-        description,
-        startAt,
-        endAt,
-        imageEventNew,
-        statusIdRaw,
-        mentorIdRaw,
-        categoryIdRaw,
-        capacityRaw,
-        locationTypeRaw,
-        meetingLinkRaw,
-        priceTypeRaw,
-        priceRaw,
-      );
+  static async updateOrganizerEvent(c: Context) {
+    const organizer = c.get("organizer");
+    const formData = await c.req.formData();
 
-      return c.json(event);
-    } catch (error) {
-      console.log(error);
-    }
+    const event = await EventService.UpdateEventService(
+      {
+        id: EventHelper.parseEventId(c),
+        organizerId: organizer.id,
+        allowStatusChange: true,
+      },
+      EventHelper.parseEventUpdateForm(formData),
+    );
+    return c.json({ message: "Event updated", event });
   }
 
   static async joinEvent(c: Context) {

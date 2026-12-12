@@ -3,22 +3,26 @@ import { sequelize } from "../config/database";
 import type { User } from "./user.model";
 import type { Mentor } from "./mentor.model";
 
+export const ORGANIZER_STATUSES = ["active", "suspended"] as const;
+
+export type OrganizerStatus = (typeof ORGANIZER_STATUSES)[number];
+
 export class Organizers extends Model {
   declare id: number;
   declare name: string;
-  declare about: string;
+  declare about?: string;
   declare slug: string;
-  declare image: string;
-  declare description: string;
+  declare image?: string;
+  declare description?: string;
   declare email: string;
   declare phone: string;
-  declare website: string;
-  declare location: string;
+  declare website?: string;
+  declare location?: string;
   declare instagram?: string;
   declare facebook?: string;
   declare youtube?: string;
-  declare followers: number;
-  declare status: string;
+  declare followers?: number;
+  declare status: OrganizerStatus;
   declare ownerUserId: number | null;
   declare owner?: User;
   declare mentors?: Mentor[];
@@ -49,6 +53,7 @@ Organizers.init(
     },
     description: {
       type: DataTypes.STRING,
+      allowNull: true,
     },
     email: {
       type: DataTypes.STRING,
@@ -58,9 +63,11 @@ Organizers.init(
     },
     website: {
       type: DataTypes.STRING,
+      allowNull: true,
     },
     location: {
       type: DataTypes.STRING,
+      allowNull: true,
     },
     instagram: {
       type: DataTypes.STRING,
@@ -80,7 +87,10 @@ Organizers.init(
       defaultValue: 0,
     },
     status: {
-      type: DataTypes.STRING,
+      type: DataTypes.STRING(20),
+      allowNull: false,
+      defaultValue: "active",
+      validate: { isIn: [[...ORGANIZER_STATUSES]] },
     },
     ownerUserId: {
       type: DataTypes.INTEGER,

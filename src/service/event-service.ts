@@ -15,6 +15,7 @@ import { Organizers } from "../models/organizers.model";
 import { EventFAQ } from "../models/eventFaq.model";
 import { Payment } from "../models/payment.model";
 import { PaymentRequiredError } from "../errors/PaymentRequiredError";
+import { EventHelper } from "../helper/event.helper";
 
 interface EventProps {
   limit?: number;
@@ -48,6 +49,29 @@ const isHttpUrl = (value: string) => {
   } catch {
     return false;
   }
+};
+
+type updateEventScope = {
+  id: number;
+  organizerId?: number;
+  allowStatusChange: boolean;
+};
+
+type UpdateEventInput = {
+  title?: string;
+  description?: string;
+  location?: string;
+  meetingLink?: string;
+  locationType?: string;
+  priceType?: string;
+  price?: number;
+  startAtRaw?: string;
+  endAtRaw?: string;
+  mentorId?: number;
+  categoryId?: number;
+  statusId?: number;
+  capacity?: number;
+  image?: File | null;
 };
 
 export class EventService {
@@ -512,67 +536,137 @@ export class EventService {
     return event;
   }
 
+  static assertPositiveInt = (value: number, label: string) => {
+    if (!Number.isInteger(value) || value <= 0) {
+      throw new BadRequestError(`${label} is not valid!`);
+    }
+  };
+
   static async UpdateEventService(
-    id: number,
-    title: string,
-    location: string,
-    description: string,
-    startAt: string,
-    endAt: string,
-    image: File,
-    statusId: number,
-    mentorId: number,
-    categoryId: number,
-    capacity: number,
-    locationType: string,
-    meetingLink: string,
-    priceType: string,
-    price: number,
+    scope: updateEventScope,
+    input: UpdateEventInput,
   ) {
-    if (!startAt || !endAt) {
-      throw new BadRequestError("Datetime is required!");
+    const event = await Event.findOne({
+      where: {
+        id: scope.id,
+        ...(scope.organizerId ? { organizerId: scope.organizerId } : {}),
+      },
+    });
+
+    if (!event) throw new NotFoundError("Event not found!");
+
+    const updates: Record<string, unknown> = {};
+
+    // --- teks ---
+    if (input.title !== undefined) {
+      if (!input.title.trim())
+        throw new BadRequestError("Title cannot be empty!");
+      updates.title = input.title.trim();
     }
-
-    const event = await Event.findByPk(id);
-    if (!event) {
-      throw new NotFoundError("Event not found");
-    }
-
-    if (title) event.title = title;
-    if (location) event.location = location;
-    if (description) event.description = description;
-    const startAtNew = new Date(startAt);
-    const endAtNew = new Date(endAt);
-    if (startAt) event.startAt = startAtNew;
-    if (endAt) event.endAt = endAtNew;
-    if (meetingLink) event.meetingLink = meetingLink;
-    if (price) event.price = price;
-    if (statusId) event.statusId = statusId;
-    if (categoryId) event.categoryId = categoryId;
-    if (mentorId) event.mentorId = mentorId;
-    if (capacity) event.capacity = capacity;
-
-    if (image && image.size > 0) {
-      const uploaded = await saveImage(image);
-      event.image = uploaded.secure_url;
-    }
-
-    if (typeof priceType === "string" && priceType !== "") {
-      if (!["free", "paid"].includes(priceType)) {
-        throw new BadRequestError("PriceType is not valid!");
+    if (input.description !== undefined) {
+      if (!input.description.trim()) {
+        throw new BadRequestError("Description cannot be empty!");
       }
-      event.priceType = priceType as "free" | "paid";
+      updates.description = input.description;
     }
 
-    if (typeof locationType === "string" && locationType !== "") {
-      if (!["offline", "online"].includes(locationType)) {
-        throw new Error("locationType tidak valid");
+    // --- lokasi ---
+    const locationType = input.locationType ?? event.locationType;
+    if (!["offline", "online"].includes(locationType)) {
+      throw new BadRequestError("Location type is not valid!");
+    }
+    if (locationType === "offline") {
+      const location = (input.location ?? event.location ?? "").trim();
+      if (!location) throw new BadRequestError("Location is required!");
+      updates.location = location;
+      updates.meetingLink = null;
+    } else {
+      const meetingLink = (input.meetingLink ?? event.meetingLink ?? "").trim();
+      if (!isHttpUrl(meetingLink)) {
+        throw new BadRequestError("Meeting link must be a valid http(s) URL!");
       }
-      event.locationType = locationType as "offline" | "online";
+      updates.meetingLink = meetingLink;
+      updates.location = null;
+    }
+    updates.locationType = locationType;
+
+    // --- harga ---
+    const priceType = input.priceType ?? event.priceType;
+    if (!["free", "paid"].includes(priceType)) {
+      throw new BadRequestError("Price type is not valid!");
+    }
+    if (priceType === "paid") {
+      const price = input.price ?? Number(event.price);
+      if (!Number.isFinite(price) || price <= 0) {
+        throw new BadRequestError("Price must be greater than 0!");
+      }
+      updates.price = price;
+    } else {
+      updates.price = 0;
+    }
+    updates.priceType = priceType;
+
+    // --- tanggal ---
+    const startAt = input.startAtRaw
+      ? new Date(input.startAtRaw)
+      : event.startAt;
+    const endAt = input.endAtRaw ? new Date(input.endAtRaw) : event.endAt;
+    if (
+      isNaN(new Date(startAt).getTime()) ||
+      isNaN(new Date(endAt).getTime())
+    ) {
+      throw new BadRequestError("Datetime is invalid!");
+    }
+    if (new Date(endAt) <= new Date(startAt)) {
+      throw new BadRequestError("EndAt must be after StartAt!");
+    }
+    updates.startAt = startAt;
+    updates.endAt = endAt;
+
+    // --- relasi ---
+    if (input.mentorId !== undefined) {
+      EventService.assertPositiveInt(input.mentorId, "Mentor");
+      const mentor = await Mentor.findOne({
+        where: { id: input.mentorId, organizerId: event.organizerId },
+      });
+      if (!mentor)
+        throw new BadRequestError("Mentor not found for this organizer!");
+      updates.mentorId = input.mentorId;
+    }
+    if (input.categoryId !== undefined) {
+      EventService.assertPositiveInt(input.categoryId, "Category");
+      if (!(await Category.findByPk(input.categoryId))) {
+        throw new BadRequestError("Category not found!");
+      }
+      updates.categoryId = input.categoryId;
+    }
+    if (input.statusId !== undefined && scope.allowStatusChange) {
+      EventService.assertPositiveInt(input.statusId, "Status");
+      if (!(await EventStatus.findByPk(input.statusId))) {
+        throw new BadRequestError("Status not found!");
+      }
+      updates.statusId = input.statusId;
     }
 
-    await event.save();
+    // --- kapasitas ---
+    if (input.capacity !== undefined) {
+      EventService.assertPositiveInt(input.capacity, "Capacity");
+      const registered = await EventParticipantModel.count({
+        where: { eventId: event.id },
+      });
+      if (input.capacity < registered) {
+        throw new BadRequestError(
+          `Capacity cannot be lower than registered participants (${registered})`,
+        );
+      }
+      updates.capacity = input.capacity;
+    }
 
+    if (input.image && input.image.size > 0) {
+      updates.image = await EventHelper.uploadEventImage(input.image);
+    }
+
+    await event.update(updates);
     return event;
   }
 }

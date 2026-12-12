@@ -7,6 +7,9 @@ import { Mentor } from "../models/mentor.model";
 import { sequelize } from "../config/database";
 import { OrganizerFollower } from "../models/organizerFollowers.model";
 import { AppError } from "../utils/appError";
+import { generateSlug } from "../utils/slug";
+import { randomBytes } from "crypto";
+import { ConflictError } from "../errors/ConflicError";
 
 export class OrganizerService {
   static async getAllOrganizerFunc({
@@ -196,5 +199,47 @@ export class OrganizerService {
       attributes: ["id"],
     });
     return !!row;
+  }
+
+  static generateUniqueOrganizerSlug = async (
+    name: string,
+    transaction: Transaction,
+  ) => {
+    const base = generateSlug(name) || "organizer";
+    let slug = base;
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const exists = await Organizers.findOne({
+        where: { slug },
+        attributes: ["id"],
+        transaction,
+      });
+      if (!exists) return slug;
+      slug = `${base}-${randomBytes(2).toString("hex")}`;
+    }
+
+    throw new ConflictError(
+      "Could not generate a unique organizer URL, try another name",
+    );
+  };
+
+  static async createProfile(
+    input: { ownerUserId: number; name: string; email: string; phone: string },
+    transaction: Transaction,
+  ) {
+    return Organizers.create(
+      {
+        name: input.name,
+        slug: await OrganizerService.generateUniqueOrganizerSlug(
+          input.name,
+          transaction,
+        ),
+        email: input.email,
+        phone: input.phone,
+        ownerUserId: input.ownerUserId,
+        status: "active",
+      },
+      { transaction },
+    );
   }
 }

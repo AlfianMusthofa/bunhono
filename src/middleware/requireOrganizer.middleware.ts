@@ -9,6 +9,7 @@ export const requireOrganizer = createMiddleware<AppEnv>(async (c, next) => {
   const user = await User.findByPk(authUser.id, {
     attributes: ["id", "role"],
   });
+
   if (!user || user.role !== "organizer") {
     return c.json({ message: "Forbidden" }, 403);
   }
@@ -16,6 +17,7 @@ export const requireOrganizer = createMiddleware<AppEnv>(async (c, next) => {
   const organizer = await Organizers.findOne({
     where: { ownerUserId: user.id },
   });
+
   if (!organizer) {
     return c.json({ message: "Organizer profile not found" }, 403);
   }

@@ -57,7 +57,20 @@ eventRoute.get(
 eventRoute.get("/charts/monthly", EventContoller.getEventMonthlyChart);
 eventRoute.post("/checkin", checkinParticipant);
 
-eventRoute.patch("/id/:id", EventContoller.updateEvent);
+eventRoute.patch(
+  "/admin/:id",
+  authMiddleware,
+  requireAdmin,
+  EventContoller.updateAdminEvent,
+);
+
+eventRoute.patch(
+  "/organizer/:id",
+  authMiddleware,
+  requireOrganizer,
+  EventContoller.updateOrganizerEvent,
+);
+
 eventRoute.post("/:id/join", authMiddleware, EventContoller.joinEvent);
 eventRoute.get("/:id", EventContoller.getEventById);
 eventRoute.get("/:id/participants", getEventParticipants);
