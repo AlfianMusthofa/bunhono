@@ -57,27 +57,42 @@ export const createAuthSession = async (
   return { accessToken, refreshToken };
 };
 
+const REVOKE_BUFFER_SECONDS = 5;
+
 export const revokeCurrentAccessToken = async (
   jti: string,
   expiresAt: number,
 ) => {
-  const ttl = Math.max(expiresAt - Math.floor(Date.now() / 1000), 1);
+  const ttl = Math.ceil(expiresAt - Date.now() / 1000) + REVOKE_BUFFER_SECONDS;
+  if (ttl <= 0) return;
+
   await redisClient.set(`auth:revoked:${jti}`, "1", { EX: ttl });
+};
+
+export const revokeSessionAccessToken = async (refreshToken: string) => {
+  const key = `auth:session:${hashToken(refreshToken)}`;
+  const session = await redisClient.get(key);
+  if (!session) return;
+
+  const separator = session.lastIndexOf(":");
+  const jti = session.slice(0, separator);
+  const expiresAt = Number(session.slice(separator + 1));
+
+  if (separator >= 1 && Number.isFinite(expiresAt)) {
+    await revokeCurrentAccessToken(jti, expiresAt);
+  }
+
+  await redisClient.del(key);
 };
 
 export const revokeUserAccessTokens = async (userId: number) => {
   await redisClient.incr(`auth:version:${userId}`);
 };
 
-export const revokeSessionAccessToken = async (refreshToken: string) => {
-  const key = `auth:session:${hashToken(refreshToken)}`;
-  const session = await redisClient.get(key);
-  await redisClient.del(key);
-  if (!session) return;
-
-  const separator = session.lastIndexOf(":");
-  const jti = session.slice(0, separator);
-  const expiresAt = Number(session.slice(separator + 1));
-  if (separator < 1 || !Number.isFinite(expiresAt)) return;
-  await revokeCurrentAccessToken(jti, expiresAt);
+export const revokeAllUserSessions = async (
+  userId: number,
+  transaction?: Transaction,
+) => {
+  await RefreshToken.destroy({ where: { userId }, transaction });
+  await revokeUserAccessTokens(userId);
 };

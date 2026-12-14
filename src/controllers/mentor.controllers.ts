@@ -17,7 +17,7 @@ export const addMentor = async (c: Context) => {
   const image = formdata.get("image") as File;
 
   try {
-    await AddMentorService(name, position, bio, image, organizer);
+    await AddMentorService(name, position, bio, image, organizer.id);
     return c.json({ message: "Mentor has been created!" });
   } catch (error) {
     console.log(error);

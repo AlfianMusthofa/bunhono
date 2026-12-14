@@ -24,9 +24,9 @@ mentorRoute.get(
   getOrganizerMentors,
 );
 
-mentorRoute.put("/:id", authMiddleware, requireOrganizer, updateMentor);
-
 mentorRoute.post("/organizer", authMiddleware, requireOrganizer, addMentor);
+
+mentorRoute.put("/:id", authMiddleware, requireOrganizer, updateMentor);
 
 mentorRoute.post("/admin", authMiddleware, requireAdmin, adminAddMentor);
 

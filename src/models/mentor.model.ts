@@ -7,7 +7,7 @@ export class Mentor extends Model {
   declare name: string;
   declare position: string;
   declare bio: string;
-  declare image: string;
+  declare image?: string;
   declare organizer?: Organizers;
 }
 
@@ -32,7 +32,7 @@ Mentor.init(
     },
     image: {
       type: DataTypes.STRING,
-      allowNull: false,
+      allowNull: true,
     },
     organizerId: {
       type: DataTypes.INTEGER,

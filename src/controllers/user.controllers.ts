@@ -25,8 +25,19 @@ export const getUser = async (c: Context) => {
   const search = c.req.query("search");
   const page = Number(c.req.query("page")) || 1;
   const limit = Number(c.req.query("limit")) || 10;
+  const roleParam = c.req.query("role");
 
-  const users = await getAllUsers(search, page, limit);
+  if (roleParam && roleParam !== "user" && roleParam !== "organizer") {
+    return c.json({ message: "Role harus user atau organizer" }, 400);
+  }
+
+  const users = await getAllUsers(
+    search,
+    page,
+    limit,
+    roleParam as "user" | "organizer" | undefined,
+  );
+
   return c.json(users);
 };
 

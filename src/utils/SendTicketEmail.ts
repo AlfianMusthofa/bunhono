@@ -1,54 +1,50 @@
 import nodemailer from "nodemailer";
+import { buildTicketEmail, type TicketEvent } from "./ticketEmail";
+
+const transporter = nodemailer.createTransport({
+  service: "gmail",
+  auth: {
+    user: process.env.EMAIL_USER,
+    pass: process.env.PASS_USER,
+  },
+});
+
+const QR_CID = "qrcode";
 
 export const SendTicketEmail = async (
   to: string,
-  qrBased64: string,
-  event: {
-    title: string;
-    date: Date;
-    location: string;
-  },
+  qrBase64: string,
+  event: TicketEvent,
+  recipientName?: string,
 ) => {
-  const transporter = nodemailer.createTransport({
-    service: "gmail",
-    auth: {
-      user: process.env.EMAIL_USER,
-      pass: process.env.PASS_USER,
-    },
-  });
+  if (!process.env.EMAIL_USER || !process.env.PASS_USER) {
+    throw new Error("EMAIL_USER and PASS_USER must be set");
+  }
 
-  const base64Data = qrBased64.replace(/^data:image\/png;base64,/, "");
+  const base64Data = qrBase64.replace(/^data:image\/\w+;base64,/, "");
   const qrBuffer = Buffer.from(base64Data, "base64");
+  if (qrBuffer.length === 0) {
+    throw new Error("QR code image is empty");
+  }
 
-  const formattedDate = new Date(event.date).toLocaleString("id-ID", {
-    dateStyle: "full",
-    timeStyle: "short",
+  const { subject, html, text } = buildTicketEmail({
+    event,
+    recipientName,
+    qrCid: QR_CID,
   });
 
   await transporter.sendMail({
     from: `"ElevateHub" <${process.env.EMAIL_USER}>`,
     to,
-    subject: "Tiket Event Kamu 🎟️",
-    html: `
-      <div style="font-family: Arial; text-align:center;">
-        <h2>${event.title}</h2>
-        <p><strong>${event.location}</strong></p>
-        <p><strong>${formattedDate}</strong></p>
-
-        <p>Tunjukkan QR code ini saat datang ke event</p>
-
-        <img src="cid:qrcode" style="margin:20px auto;" />
-
-        <p style="font-size:12px;color:gray;">
-          Jangan bagikan QR ini ke orang lain
-        </p>
-      </div>
-    `,
+    subject,
+    text,
+    html,
     attachments: [
       {
-        filename: "qrcode.png",
+        filename: "tiket-qr.png",
         content: qrBuffer,
-        cid: "qrcode",
+        cid: QR_CID,
+        contentDisposition: "inline",
       },
     ],
   });

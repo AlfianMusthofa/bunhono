@@ -1,14 +1,18 @@
 import bcrypt from "bcryptjs";
 import { Event } from "../models/event.model";
 import { User } from "../models/user.model";
-import { Op, UniqueConstraintError, type Transaction } from "sequelize";
+import {
+  Op,
+  UniqueConstraintError,
+  type Transaction,
+  type WhereOptions,
+} from "sequelize";
 import { EventStatus } from "../models/eventStatus.model";
 import { Certificate } from "../models/certificate.model";
 import { saveImage } from "../utils/upload";
 import { NotFoundError } from "../errors/NotFoundError";
 import { BadRequestError } from "../errors/BadRequestError";
 import { EventParticipantModel } from "../models/eventParticipant.model";
-import { Review } from "../models/review.model";
 import { getCache, setCache } from "../utils/redisCache";
 import { deleteCacheByPattern } from "../config/redis";
 import { RefreshToken } from "../models/refreshToken.model";
@@ -30,30 +34,37 @@ const validatePassword = (password: string) => {
   }
 };
 
+type UserRoleFilter = "user" | "organizer";
+
 export const getAllUsers = async (
   search?: string,
   pageInput: number = 1,
   limitInput: number = 10,
+  role?: UserRoleFilter,
 ) => {
   const { page, limit } = clampPagination(pageInput, limitInput);
   const q = search?.trim().slice(0, 100) || undefined;
-  const cacheKey = `users:${q ?? ""}:${page}:${limit}`;
+  const cacheKey = `users:${q ?? ""}:${role ?? "all"}:${page}:${limit}`;
 
   const cached = await getCache(cacheKey);
   if (cached) return cached;
 
   const offset = (page - 1) * limit;
-  const where = q
-    ? {
-        [Op.or]: [
-          { name: { [Op.like]: `%${escapeLike(q)}%` } },
-          { email: { [Op.like]: `%${escapeLike(q)}%` } },
-        ],
-      }
-    : {};
+
+  const where: WhereOptions = {
+    ...(role ? { role } : {}),
+    ...(q
+      ? {
+          [Op.or]: [
+            { name: { [Op.like]: `%${escapeLike(q)}%` } },
+            { email: { [Op.like]: `%${escapeLike(q)}%` } },
+          ],
+        }
+      : {}),
+  };
 
   const { rows, count } = await User.findAndCountAll({
-    attributes: ["id", "name", "email", "image", "createdAt"], // tanpa password
+    attributes: ["id", "name", "email", "image", "createdAt"],
     where,
     limit,
     offset,

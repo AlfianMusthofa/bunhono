@@ -388,8 +388,8 @@ describe("lupa password", () => {
     await post("/auth/forgot-password", { email: s.user.email });
     await waitFor(() => sentResets.length === 2);
 
-    const [first, second] = sentResets.map(
-      (r) => new URL(r.link).searchParams.get("token")!,
+    const [first, second] = sentResets.map((r) =>
+      new URL(r.link).searchParams.get("token")!,
     );
     expect(
       (

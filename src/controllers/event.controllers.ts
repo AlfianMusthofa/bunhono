@@ -12,6 +12,7 @@ import { Organizers } from "../models/organizers.model";
 import { BadRequestError } from "../errors/BadRequestError";
 import { NotFoundError } from "../errors/NotFoundError";
 import { EventHelper } from "../helper/event.helper";
+import { User } from "../models/user.model";
 
 export class EventContoller {
   static async getAllEvents(c: Context) {
@@ -134,55 +135,49 @@ export class EventContoller {
   }
 
   static async joinEvent(c: Context) {
-    const authUserId = c.get("user") as { id: number; email: string };
-    const userId = authUserId.id;
-    const emailUser = authUserId.email;
+    const authUser = c.get("user") as { id: number };
     const eventId = Number(c.req.param("id"));
 
-    if (Number.isNaN(eventId)) {
+    if (!Number.isInteger(eventId) || eventId <= 0) {
       return c.json({ message: "Invalid event id" }, 400);
     }
 
-    const ticketCode = `EVT-${eventId}-${nanoid(6)}`;
+    const [event, user] = await Promise.all([
+      Event.findByPk(eventId),
+      User.findByPk(authUser.id, { attributes: ["id", "name", "email"] }),
+    ]);
+    if (!event) return c.json({ message: "Event not found" }, 404);
+    if (!user) return c.json({ message: "Unauthorized" }, 401);
 
-    try {
-      const event = await Event.findByPk(eventId);
+    const { participant, created } = await EventService.joinEventService(
+      user.id,
+      eventId,
+      `EVT-${eventId}-${nanoid(6)}`,
+    );
+    const qrCode = await QRCode.toDataURL(participant.ticketCode);
 
-      const { participant, created } = await EventService.joinEventService(
-        userId,
-        eventId,
-        ticketCode,
-      );
-      const qrCode = await QRCode.toDataURL(participant.ticketCode);
-
-      if (created && event?.locationType === "offline") {
-        setTimeout(() => {
-          SendTicketEmail(emailUser, qrCode, {
-            title: event.title,
-            location: event.location,
-            date: event.startAt,
-          });
-        }, 2000);
-      }
-
-      return c.json(
+    if (created) {
+      void SendTicketEmail(
+        user.email,
+        qrCode,
         {
-          message: "Success joined",
-          data: {
-            qrCode,
-          },
+          title: event.title,
+          startAt: event.startAt,
+          endAt: event.endAt,
+          locationType: event.locationType,
+          location: event.location,
+          meetingLink: event.meetingLink,
         },
-        200,
-      );
-    } catch (error: any) {
-      if (error instanceof ApiError) {
-        return c.json(
-          { message: error.message },
-          error.status as 400 | 402 | 404,
-        );
-      }
-      return c.json({ message: "Internal server error!" }, 500);
+        user.name,
+      ).catch((error) => {
+        console.error("Failed to send ticket email:", error);
+      });
     }
+
+    return c.json({
+      message: "Success joined",
+      data: { qrCode, alreadyJoined: !created },
+    });
   }
 
   static async getEventById(c: Context) {
